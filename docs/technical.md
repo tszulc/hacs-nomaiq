@@ -27,7 +27,7 @@ The coordinator retains `connection_status` and `connected_at` from the raw devi
 | `switch.py` | Writable boolean properties, including plug outlets |
 | `sensor.py` and `binary_sensor.py` | Humidity measurements and device alerts |
 | `button.py` | Optional humidifier filter reset, disabled by default |
-| `humidifier_api.py` | Checked filter reset writes |
+| `humidifier_api.py` | Checked maintenance writes and explicit notification endpoint tests |
 | `device.py` and `entity.py` | Device identification, humidity steps, and current device access |
 | `diagnostics.py` | Diagnostics download |
 | `services.yaml` | Describes the `capture_state` service in the Home Assistant UI |
@@ -100,8 +100,10 @@ The device reports mist settings and has no reported current or target humidity 
 The APK identifies `filter_replace = 1` as the filter replacement reset. A
 disabled-by-default **Reset filter** button is available when the device reports
 a writable input. Only press it after physically replacing the filter.
-See [filter endpoint contracts](humidifier-endpoints.md) for headers, request/response
-bodies, and live validation still needed.
+The `test_humidifier_notifications` action probes inactive cloud notification
+records and attempts cleanup; it does not enable alerts or test delivery.
+See [endpoint contracts and test instructions](humidifier-endpoints.md) for
+headers, request/response bodies, and live validation still needed.
 
 ## Diagnostics and captured states
 
