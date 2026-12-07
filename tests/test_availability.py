@@ -67,7 +67,11 @@ def load_modules():
         "ayla_iot_unofficial": ayla,
         "ayla_iot_unofficial.device": ayla.device,
         "homeassistant.core": SimpleNamespace(HomeAssistant=object),
-        "homeassistant.exceptions": SimpleNamespace(ServiceValidationError=ValueError),
+        "homeassistant.exceptions": SimpleNamespace(
+            ServiceValidationError=ValueError, HomeAssistantError=RuntimeError
+        ),
+        "homeassistant.components.button": SimpleNamespace(ButtonEntity=object),
+        "homeassistant.const": SimpleNamespace(EntityCategory=SimpleNamespace(CONFIG="config")),
         "homeassistant.helpers.device_registry": SimpleNamespace(
             DeviceInfo=dict, CONNECTION_NETWORK_MAC="mac",
             format_mac=lambda mac: ":".join(mac[i:i + 2] for i in range(0, 12, 2)).lower()
@@ -81,7 +85,7 @@ def load_modules():
     }
     loaded = []
     with patch.dict(sys.modules, dependencies):
-        for name in ("const", "coordinator", "entity", "diagnostics"):
+        for name in ("const", "coordinator", "entity", "diagnostics", "button"):
             fullname = f"{package.__name__}.{name}"
             spec = importlib.util.spec_from_file_location(fullname, ROOT / f"{name}.py")
             module = importlib.util.module_from_spec(spec)
@@ -91,7 +95,7 @@ def load_modules():
     return loaded[1:]
 
 
-coordinator_module, entity_module, diagnostics = load_modules()
+coordinator_module, entity_module, diagnostics, button_module = load_modules()
 
 
 class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
@@ -124,6 +128,55 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.entity("living").available)
         self.assertTrue(self.entity("bedroom").available)
         self.api.async_list_devices.assert_awaited_once()
+
+    async def test_filter_button_requires_a_supported_writable_input(self):
+        await self.refresh()
+        for model, prop, expected in (
+            ("AY028MHU1", {}, 0),
+            ("AY028MHU1", {"base_type": "boolean"}, 0),
+            ("AY028MHU1", {"base_type": "boolean", "read_only": True}, 0),
+            ("AY028MHU1", {"base_type": "boolean", "read_only": False}, 1),
+            ("AY028MHU1", {"base_type": "integer", "read_only": False}, 1),
+            ("AY028MHA1", {"base_type": "boolean", "read_only": False}, 0),
+        ):
+            device = self.coordinator.device("living")
+            device.device_model_number = model
+            device.properties_full = {"filter_replace": prop}
+            self.coordinator.data = [device]
+            add = Mock()
+            await button_module.async_setup_entry(
+                None, SimpleNamespace(runtime_data=self.coordinator), add
+            )
+            entities = add.call_args.args[0]
+            self.assertEqual(len(entities), expected)
+            if entities:
+                self.assertFalse(entities[0]._attr_entity_registry_enabled_default)
+                self.assertFalse(entities[0].available)
+
+    async def test_filter_button_uses_latest_device_and_refreshes_after_press(self):
+        await self.refresh()
+        button = button_module.NomaIQFilterResetButton(
+            self.coordinator, self.coordinator.device("living"), "filter_replace", "Reset filter"
+        )
+        await self.refresh()
+        current = self.coordinator.device("living")
+        self.coordinator.async_request_refresh = AsyncMock()
+        with patch.object(button_module, "async_reset_filter", new_callable=AsyncMock) as reset:
+            await button.async_press()
+            reset.assert_awaited_once_with(self.api, current)
+        self.coordinator.async_request_refresh.assert_awaited_once()
+
+    async def test_filter_button_reports_failure_without_refresh_or_optimistic_state(self):
+        await self.refresh()
+        button = button_module.NomaIQFilterResetButton(
+            self.coordinator, self.coordinator.device("living"), "filter_replace", "Reset filter"
+        )
+        self.coordinator.async_request_refresh = AsyncMock()
+        with patch.object(button_module, "async_reset_filter", new_callable=AsyncMock) as reset:
+            reset.side_effect = ValueError("HTTP 403")
+            with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+                await button.async_press()
+        self.coordinator.async_request_refresh.assert_not_awaited()
 
     async def test_device_registry_has_mac_and_descriptive_metadata(self):
         self.raw[0]["mac"] = "AABBCCDDEEFF"
