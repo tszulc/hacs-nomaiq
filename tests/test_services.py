@@ -8,7 +8,6 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-import voluptuous as vol
 from test_availability import coordinator_module
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/nomaiq"
@@ -48,7 +47,6 @@ def load_setup(registry):
         "homeassistant.core": SimpleNamespace(
             HomeAssistant=object,
             ServiceCall=object,
-            SupportsResponse=SimpleNamespace(ONLY="only"),
         ),
         "homeassistant.exceptions": SimpleNamespace(
             ConfigEntryAuthFailed=RuntimeError,
@@ -101,18 +99,8 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             for call in self.hass.services.async_register.call_args_list
         }
 
-    async def test_registers_response_only_action_and_preserves_capture(self):
-        handler, options = self.services["test_humidifier_notifications"]
-        self.assertEqual(options["supports_response"], "only")
-        with self.assertRaises(vol.Invalid):
-            options["schema"]({"device": "registry-id", "property": "power_switch"})
-        data = options["schema"]({"device": "registry-id", "property": "change_filter"})
-        with patch.object(self.module, "async_test_notifications", new_callable=AsyncMock) as probe:
-            probe.return_value = {"cleanup_complete": True}
-            self.assertEqual(await handler(SimpleNamespace(data=data)), {"cleanup_complete": True})
-            probe.assert_awaited_once_with(
-                self.coordinator.api, self.device, "change_filter", None, None
-            )
+    async def test_registers_only_capture_state_and_preserves_capture(self):
+        self.assertEqual(set(self.services), {"capture_state"})
         capture, _ = self.services["capture_state"]
         await capture(
             SimpleNamespace(data={"device": "registry-id", "description": "Before reset"})
@@ -120,16 +108,13 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.device.async_update.assert_awaited_once()
         self.assertEqual(self.coordinator.snapshots[0]["description"], "Before reset")
 
-    async def test_rejects_unrelated_registry_devices_and_wrong_models(self):
-        handler, _ = self.services["test_humidifier_notifications"]
-        call = SimpleNamespace(data={"device": "registry-id", "property": "change_filter"})
+    async def test_capture_rejects_unrelated_or_unloaded_registry_devices(self):
+        handler, _ = self.services["capture_state"]
+        call = SimpleNamespace(data={"device": "registry-id", "description": "Before reset"})
         self.registry.async_get.return_value = None
         with self.assertRaisesRegex(ValueError, "Select a Noma IQ device"):
             await handler(call)
         self.registry.async_get.return_value = SimpleNamespace(identifiers={("nomaiq", "dsn")})
-        self.device.device_model_number = "AY028MHA1"
-        with self.assertRaisesRegex(ValueError, "humidifier"):
-            await handler(call)
         self.coordinator.device.return_value = None
         with self.assertRaisesRegex(ValueError, "not loaded"):
             await handler(call)

@@ -19,36 +19,3 @@ capture_state:
       example: "Set fan to slow in manual mode"
       selector:
         text:
-
-test_humidifier_notifications:
-  name: Test humidifier notification endpoints
-  description: >-
-    Experimental. Creates an inactive alert trigger, reads it back, and deletes it.
-    Supplying both FCM fields also tests notification app creation and cleanup.
-    Does not enable alerts or test push delivery. Returns field names and test
-    results, never registration tokens. Check cleanup errors before retrying.
-  fields:
-    device:
-      name: Device
-      required: true
-      selector:
-        device:
-          integration: nomaiq
-    property:
-      name: Alert
-      required: true
-      selector:
-        select:
-          options:
-            - change_filter
-            - water_runout
-    registration_id:
-      name: FCM registration ID
-      description: Optional. Requires the matching Ayla application ID. Service traces may retain inputs.
-      selector:
-        text:
-    application_id:
-      name: Ayla application ID
-      description: Optional. Must match the supplied FCM registration; this is not an Android package name.
-      selector:
-        text:
