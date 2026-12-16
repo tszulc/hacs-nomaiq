@@ -240,6 +240,19 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         device.async_set_property_value.assert_not_awaited()
         self.coordinator.async_request_refresh.assert_not_awaited()
 
+    async def test_fast_polling_until_last_transition_ends(self):
+        coord = self.coordinator
+        coord.set_device_transition_state("living", True)
+        coord.set_device_transition_state("bedroom", True)
+        coord.set_device_transition_state("living", False)
+        self.assertEqual(
+            coord.update_interval.total_seconds(), coordinator_module.TRANSITION_UPDATE_INTERVAL
+        )
+        coord.set_device_transition_state("bedroom", False)
+        self.assertEqual(
+            coord.update_interval.total_seconds(), coordinator_module.NORMAL_UPDATE_INTERVAL
+        )
+
     async def test_transition_poll_refreshes_connection_without_losing_properties(self):
         await self.refresh()
         old = self.coordinator.device("living")
