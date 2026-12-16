@@ -93,17 +93,12 @@ class NomaIQDehumidifierFanSpeedEntity(NomaIQEntity, SelectEntity):
     ) -> None:
         """Initialize the fan speed select."""
         super().__init__(coordinator, device)
-        self._device = device
         self._attr_unique_id = f"nomaiq_dehumidifier_fan_{device.serial_number}"
-
-    def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:
-        """Get the current device from coordinator data."""
-        return self.coordinator.device(self._device.serial_number)
 
     @property
     def current_option(self) -> str | None:
         """Return the current fan speed as an app label."""
-        device = self._get_current_device()
+        device = self.coordinator.device(self._serial)
         raw = device.get_property_value("fan_speed") if device else None
         return RAW_TO_FAN.get(raw)
 
@@ -112,6 +107,6 @@ class NomaIQDehumidifierFanSpeedEntity(NomaIQEntity, SelectEntity):
         raw = FAN_TO_RAW.get(option)
         if raw is None:
             raise ValueError(f"Unsupported fan speed: {option}")
-        await self._get_current_device().async_set_property_value("fan_speed", raw)
+        await self.coordinator.device(self._serial).async_set_property_value("fan_speed", raw)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()

@@ -82,10 +82,6 @@ class NomaIQDataUpdateCoordinator(
                 self.update_interval = timedelta(seconds=NORMAL_UPDATE_INTERVAL)
                 self.logger.debug("Switched back to normal update interval")
 
-    def is_device_in_transition(self, device_serial: str) -> bool:
-        """Check if a device is currently in transition state."""
-        return device_serial in self._devices_in_transition
-
     def device(self, serial: str) -> ayla_iot_unofficial.device.Device | None:
         """Return the latest object for a device, including after a poll replaces it."""
         return next(

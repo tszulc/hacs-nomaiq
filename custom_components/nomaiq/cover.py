@@ -48,7 +48,6 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
     ) -> None:
         """Initialize a NomaIQ Garage Door Opener."""
         super().__init__(coordinator, device)
-        self._device = device
         self._attr_device_class = CoverDeviceClass.GARAGE
         self._attr_supported_features = (
             CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
@@ -56,17 +55,9 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
         self._attr_name = device.name
         self._attr_unique_id = f"nomaiq_cover_{device.serial_number}"
 
-    def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:
-        """Get the current device from coordinator data."""
-        data: list[ayla_iot_unofficial.device.Device] = self.coordinator.data
-        return next(
-            (d for d in data if d.serial_number == self._device.serial_number),
-            None,
-        )
-
     def _get_door_status(self) -> str | None:
         """Get the current door status."""
-        device = self._get_current_device()
+        device = self.coordinator.device(self._serial)
         return device.get_property_value("door_status") if device else None
 
     def _update_transition_state(self) -> None:
@@ -74,11 +65,11 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
         door_status = self._get_door_status()
         if door_status in ["opening", "closing"]:
             self.coordinator.set_device_transition_state(
-                self._device.serial_number, True
+                self._serial, True
             )
         else:
             self.coordinator.set_device_transition_state(
-                self._device.serial_number, False
+                self._serial, False
             )
 
     @property
@@ -101,27 +92,27 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
 
     async def async_open_cover(self, **kwargs: Any) -> None:
         """Open the door."""
-        await self._get_current_device().async_set_property_value(
+        await self.coordinator.device(self._serial).async_set_property_value(
             "door_toggle", str(int(time.time()))
         )
         # Notify coordinator that device is entering transition state
-        self.coordinator.set_device_transition_state(self._device.serial_number, True)
+        self.coordinator.set_device_transition_state(self._serial, True)
 
     async def async_close_cover(self, **kwargs: Any) -> None:
         """Close the door."""
-        await self._get_current_device().async_set_property_value(
+        await self.coordinator.device(self._serial).async_set_property_value(
             "door_toggle", str(int(time.time()))
         )
         # Notify coordinator that device is entering transition state
-        self.coordinator.set_device_transition_state(self._device.serial_number, True)
+        self.coordinator.set_device_transition_state(self._serial, True)
 
     async def async_stop_cover(self, **kwargs: Any) -> None:
         """Stop the door."""
-        await self._get_current_device().async_set_property_value(
+        await self.coordinator.device(self._serial).async_set_property_value(
             "door_toggle", str(int(time.time()))
         )
         # Notify coordinator that device is entering transition state
-        self.coordinator.set_device_transition_state(self._device.serial_number, True)
+        self.coordinator.set_device_transition_state(self._serial, True)
 
     async def async_update(self) -> None:
         """Update the door state."""

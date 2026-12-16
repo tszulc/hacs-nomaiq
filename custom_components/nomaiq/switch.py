@@ -96,7 +96,6 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     ) -> None:
         """Initialize the switch entity."""
         super().__init__(coordinator, device)
-        self._device = device
         self._property_name = property_name
         self._is_outlet_property = _is_outlet_property(property_name)
         self._optimistic_state: bool | None = None
@@ -107,10 +106,6 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
             f"nomaiq_switch_{device.serial_number}_{property_name.lower()}"
         )
 
-    def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:
-        """Get the current device from coordinator data."""
-        return self.coordinator.device(self._device.serial_number)
-
     @property
     def is_on(self) -> bool | None:
         """Return true if the switch is on."""
@@ -120,7 +115,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
         ):
             return self._optimistic_state
         self._optimistic_state = None
-        device = self._get_current_device()
+        device = self.coordinator.device(self._serial)
         if device is None:
             return None
         value = device.get_property_value(self._property_name)
@@ -131,7 +126,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn device on."""
         value: bool | int = 1 if self._is_outlet_property else True
-        await self._get_current_device().async_set_property_value(
+        await self.coordinator.device(self._serial).async_set_property_value(
             self._property_name, value
         )
         self._optimistic_state = True
@@ -142,7 +137,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn device off."""
         value: bool | int = 0 if self._is_outlet_property else False
-        await self._get_current_device().async_set_property_value(
+        await self.coordinator.device(self._serial).async_set_property_value(
             self._property_name, value
         )
         self._optimistic_state = False
@@ -154,7 +149,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     def _handle_coordinator_update(self) -> None:
         """Clear optimistic state once the cloud confirms it."""
         if self._optimistic_state is not None:
-            device = self._get_current_device()
+            device = self.coordinator.device(self._serial)
             if device is not None:
                 actual = device.get_property_value(self._property_name)
                 if actual is not None and bool(actual) == self._optimistic_state:
