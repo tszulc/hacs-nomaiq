@@ -229,6 +229,17 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         await self.refresh()
         self.assertFalse(entity.available)
 
+    async def test_missing_write_permission_blocks_property_update(self):
+        await self.refresh()
+        device = self.coordinator.device("bedroom")
+        device.properties_full = {"power_switch": {"value": 0}}
+        device.async_set_property_value = AsyncMock()
+        self.coordinator.async_request_refresh = AsyncMock()
+        with self.assertRaisesRegex(ValueError, "not writable"):
+            await self.entity("bedroom")._async_set_value(1)
+        device.async_set_property_value.assert_not_awaited()
+        self.coordinator.async_request_refresh.assert_not_awaited()
+
     async def test_transition_poll_refreshes_connection_without_losing_properties(self):
         await self.refresh()
         old = self.coordinator.device("living")
