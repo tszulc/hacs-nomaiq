@@ -21,7 +21,7 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         self.api = Mock(europe=False, async_list_devices=AsyncMock(return_value=[]))
         self.coord = NomaIQDataUpdateCoordinator(
             SimpleNamespace(loop=asyncio.get_running_loop()),
-            logging.getLogger(__name__), timedelta(seconds=30), self.api,
+            logging.getLogger("custom_components.nomaiq"), timedelta(seconds=30), self.api,
         )
 
     async def test_login_errors(self):
@@ -96,3 +96,21 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.api.async_request.call_args.kwargs["json"],
                          {"datapoint": {"value": 1}})
         self.coord.async_request_refresh.assert_awaited_once()
+
+    async def test_missing_network_fields_and_isolated_device_failure(self):
+        self.api.async_list_devices.return_value = [
+            dict(dsn=serial, key=1, product_name=serial, oem_model="plug-2")
+            for serial in ("first", "second")
+        ]
+        async_update = AsyncMock(side_effect=[None, None, TimeoutError(), None, None, None])
+        with patch.object(ayla.device.Device, "async_update", async_update):
+            self.coord.data = await self.coord._async_update_data()
+            first, second = self.coord.data
+            with self.assertLogs("custom_components.nomaiq", level="WARNING"):
+                self.coord.data = await self.coord._async_update_data()
+            self.assertIs(self.coord.device("first"), first)
+            self.assertFalse(self.coord.is_device_available("first"))
+            self.assertIsNot(self.coord.device("second"), second)
+            self.assertTrue(self.coord.is_device_available("second"))
+            self.coord.data = await self.coord._async_update_data()
+            self.assertTrue(self.coord.is_device_available("first"))

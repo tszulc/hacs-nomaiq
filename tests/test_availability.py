@@ -212,7 +212,6 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.entity("living")._attr_device_info["connections"],
                                  {("mac", "aa:bb:cc:dd:ee:ff")})
 
-
     async def test_existing_entity_recovers_and_follows_replacement_objects(self):
         await self.refresh()
         entity = self.entity("living")
