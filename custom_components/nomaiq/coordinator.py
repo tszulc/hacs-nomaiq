@@ -1,5 +1,6 @@
 """Coordinator for nomaiq."""
 
+from collections import deque
 from datetime import timedelta
 from typing import Any, Set
 
@@ -41,7 +42,7 @@ class NomaIQDataUpdateCoordinator(
         self._api = api
         self._devices_in_transition: Set[str] = set()  # Track devices opening/closing
         self._last_full_update = 0  # Track when we last did a full update
-        self.snapshots: list[dict[str, Any]] = []  # Captured states, kept until restart
+        self.snapshots: deque[dict[str, Any]] = deque(maxlen=100)
         self.connection_info: dict[str, dict[str, Any]] = {}
         self.mac_addresses: dict[str, str | None] = {}
 

@@ -277,6 +277,14 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         self.coordinator.device("living").async_update.assert_not_awaited()
         self.assertTrue(self.entity("living").available)
 
+    async def test_diagnostics_keep_latest_100_captures(self):
+        await self.refresh()
+        self.coordinator.snapshots.extend({"id": i} for i in range(101))
+        result = await diagnostics.async_get_config_entry_diagnostics(
+            None, SimpleNamespace(runtime_data=self.coordinator)
+        )
+        self.assertEqual(result["captured_states"], [{"id": i} for i in range(1, 101)])
+
     async def test_diagnostics_include_connection_fields_without_serials(self):
         self.raw[0]["mac"] = "AABBCCDDEEFF"
         await self.refresh()

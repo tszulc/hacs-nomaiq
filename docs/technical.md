@@ -117,7 +117,7 @@ Captured states are kept in memory on the coordinator. A restart clears them.
 Downloading diagnostics (**Settings > Devices & services > Noma IQ > Download diagnostics**) returns:
 
 - `devices`: each device's name, `oem_model`, model number, and property values.
-- `captured_states`: every capture so far.
+- `captured_states`: the latest 100 captures per account.
 
 The download omits the config entry credentials and device serial numbers as top-level fields. Property values and device names may still contain identifying information, so review the file before sharing it.
 

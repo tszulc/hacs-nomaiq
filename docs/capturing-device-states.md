@@ -15,7 +15,7 @@ Use this guide to add support for a Noma IQ device the integration doesn't handl
 ## What the diagnostics file contains
 
 - Each device's name, `oem_model`, model number, and property values.
-- Every capture you made, with its timestamp, description, and the property values at that moment.
+- The latest 100 captures per account, with its timestamp, description, and the property values at that moment.
 
 The integration does not add your login credentials or device serial numbers as fields. Device names and property values may still contain identifying information, so check the file before sharing it.
 

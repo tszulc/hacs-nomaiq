@@ -2,7 +2,7 @@ capture_state:
   name: Capture device state
   description: >-
     Record the current cloud state of a Noma IQ device, labeled with the change
-    you made in the app. Captures are kept until Home Assistant restarts and are
+    you made in the app. The latest 100 captures per account are kept until Home Assistant restarts and are
     included in the integration's diagnostics download.
   fields:
     device:
