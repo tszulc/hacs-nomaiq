@@ -17,6 +17,7 @@ class DeviceRulesTest(unittest.TestCase):
         for model, oem, expected in [
             ("AY028MHA1", None, True),
             (None, "dehum", True),
+            ("other", "dehum", True),
             ("AY028MHU1", "humid", False),
             ("AY028MHU1", "dehum", False),
             ("other", "other", False),
