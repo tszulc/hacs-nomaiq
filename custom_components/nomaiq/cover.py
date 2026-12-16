@@ -115,9 +115,13 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
                 raise ServiceValidationError("Waiting for the previous garage command")
             try:
                 await self._async_write("door_toggle", str(int(time.time())))
-            except (UnconfirmedWrite, asyncio.CancelledError):
+            except (UnconfirmedWrite, asyncio.CancelledError) as err:
                 # A lost response does not mean the garage ignored the toggle.
                 self.coordinator.set_device_transition_state(self._serial, True, status)
+                if isinstance(err, asyncio.CancelledError):
+                    self.hass.async_create_task(self.coordinator.async_refresh())
+                else:
+                    await self.coordinator.async_refresh()
                 raise
             self.coordinator.set_device_transition_state(self._serial, True, status)
             await self.coordinator.async_refresh()

@@ -247,6 +247,8 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         self.api.async_request = AsyncMock(side_effect=TimeoutError())
         with self.assertRaisesRegex(HomeAssistantError, "Could not confirm"):
             await door.async_close_cover()
+        self.coord.async_refresh.assert_awaited_once()
+        self.assertEqual(self.coord.update_interval.total_seconds(), 2)
         with self.assertRaisesRegex(ServiceValidationError, "previous garage command"):
             await door.async_close_cover()
         self.api.async_request.assert_awaited_once()
@@ -275,3 +277,13 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
             await self.coord._async_update_data()
         self.assertTrue(self.coord.command_pending("door", "opening"))
         self.assertEqual(self.coord.update_interval.total_seconds(), 2)
+
+    async def test_cancelled_toggle_starts_refresh_without_swallowing_cancellation(self):
+        door = self.make_door("opened")
+        door.hass = Mock(async_create_task=asyncio.create_task)
+        door._async_write.side_effect = asyncio.CancelledError()
+        with self.assertRaises(asyncio.CancelledError):
+            await door.async_close_cover()
+        await asyncio.sleep(0)
+        self.coord.async_refresh.assert_awaited_once()
+        self.assertTrue(self.coord.command_pending("door", "opened"))
