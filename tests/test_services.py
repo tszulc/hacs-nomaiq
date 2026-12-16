@@ -105,6 +105,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await capture(
             SimpleNamespace(data={"device": "registry-id", "description": "Before reset"})
         )
+        self.coordinator.device.assert_called_once_with("dsn")
         self.device.async_update.assert_awaited_once()
         self.assertEqual(self.coordinator.snapshots[0]["description"], "Before reset")
 
