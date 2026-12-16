@@ -253,6 +253,16 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
             coord.update_interval.total_seconds(), coordinator_module.NORMAL_UPDATE_INTERVAL
         )
 
+    async def test_full_poll_at_exact_deadline_during_transition(self):
+        clock = Mock()
+        self.coordinator.hass.loop = clock
+        clock.time.return_value = 100
+        await self.refresh()
+        self.coordinator.set_device_transition_state("bedroom", True)
+        clock.time.return_value += coordinator_module.NORMAL_UPDATE_INTERVAL
+        await self.refresh()
+        self.coordinator.device("living").async_update.assert_awaited_once()
+
     async def test_transition_poll_refreshes_connection_without_losing_properties(self):
         await self.refresh()
         old = self.coordinator.device("living")
