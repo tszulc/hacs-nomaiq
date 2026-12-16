@@ -62,12 +62,15 @@ def load_modules():
     ayla.device = SimpleNamespace(Device=Device)
     ayla.AylaApi = object
     ayla.AylaAuthExpiringError = type("AylaAuthExpiringError", (Exception,), {})
+    ayla.AylaAuthError = type("AylaAuthError", (Exception,), {})
+    ayla.AylaNotAuthedError = type("AylaNotAuthedError", (Exception,), {})
     dependencies = {
         package.__name__: package,
         "ayla_iot_unofficial": ayla,
         "ayla_iot_unofficial.device": ayla.device,
         "homeassistant.core": SimpleNamespace(HomeAssistant=object),
         "homeassistant.exceptions": SimpleNamespace(
+            ConfigEntryAuthFailed=PermissionError,
             ServiceValidationError=ValueError, HomeAssistantError=RuntimeError
         ),
         "homeassistant.components.button": SimpleNamespace(ButtonEntity=object),

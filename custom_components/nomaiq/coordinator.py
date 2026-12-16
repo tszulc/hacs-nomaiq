@@ -5,6 +5,7 @@ from typing import Any, Set
 
 import ayla_iot_unofficial
 
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -34,6 +35,7 @@ class NomaIQDataUpdateCoordinator(
         logger,
         update_interval: timedelta,
         api: ayla_iot_unofficial.AylaApi,
+        config_entry=None,
     ) -> None:
         """Initialize global data updater."""
         self._api = api
@@ -47,6 +49,7 @@ class NomaIQDataUpdateCoordinator(
             hass,
             logger,
             name=DOMAIN,
+            config_entry=config_entry,
             update_interval=update_interval,
             update_method=self._async_update_data,
         )
@@ -103,9 +106,8 @@ class NomaIQDataUpdateCoordinator(
                 self._api.check_auth()
             except ayla_iot_unofficial.AylaAuthExpiringError:
                 await self._api.async_refresh_auth()
-            except Exception as ex:
-                self.logger.error("Failed to refresh auth: %s", ex)
-                raise UpdateFailed("Failed to refresh auth") from ex
+            except ayla_iot_unofficial.AylaNotAuthedError:
+                await self._api.async_sign_in()
 
             # The library's async_get_devices() discards connection metadata.
             # Noma IQ platforms use generic property-based devices.
@@ -152,6 +154,8 @@ class NomaIQDataUpdateCoordinator(
                     elif old := previous.get(device.serial_number):
                         device.properties_full = old.properties_full
 
+        except (ayla_iot_unofficial.AylaAuthError, ayla_iot_unofficial.AylaNotAuthedError) as ex:
+            raise ConfigEntryAuthFailed("Ayla authentication failed") from ex
         except Exception as ex:
             raise UpdateFailed(f"Exception on getting states: {ex}") from ex
         else:

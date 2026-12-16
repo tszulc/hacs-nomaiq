@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 import logging
 
+from aiohttp import ClientError
 import ayla_iot_unofficial
 
 from homeassistant.config_entries import ConfigEntry
@@ -117,7 +118,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NomaIQConfigEntry) -> bo
         await api.async_sign_in()
     except ayla_iot_unofficial.AylaAuthError as err:
         raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
-    except ayla_iot_unofficial.AylaApiError as err:
+    except (ayla_iot_unofficial.AylaError, ClientError, TimeoutError) as err:
         raise ConfigEntryNotReady(f"API error: {err}") from err
     except Exception as err:
         _LOGGER.exception("Unexpected error during setup", extra={"error": err})
@@ -128,6 +129,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NomaIQConfigEntry) -> bo
         logger=_LOGGER,
         update_interval=timedelta(seconds=NORMAL_UPDATE_INTERVAL),
         api=api,
+        config_entry=entry,
     )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
