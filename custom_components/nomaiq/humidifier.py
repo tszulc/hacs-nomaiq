@@ -44,16 +44,19 @@ async def async_setup_entry(
     """Set up the humidity control entity for each supported model."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
 
-    for device in coordinator.data:
-        if is_humidifier(device):
-            power = device.properties_full.get("power_switch", {})
-            if power.get("base_type") == "boolean" and not power.get("read_only", True):
-                async_add_entities([NomaIQHumidifierEntity(coordinator, device)])
-        elif is_dehumidifier(device):
-            async_add_entities(
-                [NomaIQDehumidifierEntity(coordinator, device)],
-                update_before_add=False,
-            )
+    def add_devices(devices):
+        for device in devices:
+            if is_humidifier(device):
+                power = device.properties_full.get("power_switch", {})
+                if power.get("base_type") == "boolean" and not power.get("read_only", True):
+                    async_add_entities([NomaIQHumidifierEntity(coordinator, device)])
+            elif is_dehumidifier(device):
+                async_add_entities(
+                    [NomaIQDehumidifierEntity(coordinator, device)],
+                    update_before_add=False,
+                )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQHumidifierEntity(NomaIQPropertyEntity, HumidifierEntity):
@@ -101,16 +104,11 @@ class NomaIQDehumidifierEntity(NomaIQEntity, HumidifierEntity):
     ) -> None:
         """Initialize a NomaIQ dehumidifier."""
         super().__init__(coordinator, device)
-        self._device = device
         self._attr_unique_id = f"nomaiq_dehumidifier_{device.serial_number}"
-
-    def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:
-        """Get the current device from coordinator data."""
-        return self.coordinator.device(self._device.serial_number)
 
     def _get_value(self, property_name: str) -> Any:
         """Read a property from the latest coordinator data."""
-        device = self._get_current_device()
+        device = self.coordinator.device(self._serial)
         return device.get_property_value(property_name) if device else None
 
     @property
@@ -137,13 +135,13 @@ class NomaIQDehumidifierEntity(NomaIQEntity, HumidifierEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the dehumidifier on."""
-        await self._get_current_device().async_set_property_value("power", 1)
+        await self._async_write("power", 1)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the dehumidifier off."""
-        await self._get_current_device().async_set_property_value("power", 0)
+        await self._async_write("power", 0)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
 
@@ -155,7 +153,7 @@ class NomaIQDehumidifierEntity(NomaIQEntity, HumidifierEntity):
         when decreasing means each press moves the target to the next step.
         """
         value = stepped_humidity(humidity, self.target_humidity)
-        await self._get_current_device().async_set_property_value("humidity", value)
+        await self._async_write("humidity", value)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
 
@@ -164,6 +162,6 @@ class NomaIQDehumidifierEntity(NomaIQEntity, HumidifierEntity):
         raw = MODE_TO_RAW.get(mode)
         if raw is None:
             raise ValueError(f"Unsupported mode: {mode}")
-        await self._get_current_device().async_set_property_value("mode", raw)
+        await self._async_write("mode", raw)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()

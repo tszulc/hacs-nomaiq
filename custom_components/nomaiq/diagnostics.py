@@ -30,5 +30,5 @@ async def async_get_config_entry_diagnostics(
             }
             for device in coordinator.data
         ],
-        "captured_states": coordinator.snapshots,
+        "captured_states": list(coordinator.snapshots),
     }

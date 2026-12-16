@@ -9,9 +9,9 @@ Noma IQ devices are cloud devices on the Ayla IoT platform. The integration sign
 - **Library:** `ayla_iot_unofficial` 1.5.0, pinned in `manifest.json`.
 - **Client ID and secret:** the app's credentials, in `custom_components/nomaiq/const.py`. These aren't user secrets, but they are hardcoded.
 - **Config flow:** asks for username and password, checks them by signing in, and stores them in the config entry. Reauthentication uses the same form.
-- **Polling:** the coordinator (`coordinator.py`) refreshes every 30 seconds. While a cover is opening or closing, it speeds up to every 2 seconds until the door reaches a stable state.
+- **Polling:** the coordinator (`coordinator.py`) refreshes every 30 seconds. While a cover is opening or closing, it speeds up to every 2 seconds after a command until a new stable position is reported, the door disappears, or 90 seconds elapse. A missing door stops fast polling but keeps the retry guard until confirmation or the original deadline. A command reads the cloud position first. Open and close require a confirmed opposite endpoint. Stop requires reported movement. Unknown positions block commands. The cloud can lag behind physical changes, so these checks cannot guarantee the effect of a toggle.
 
-The coordinator retains `connection_status` and `connected_at` from the raw device list. All entities become unavailable when Ayla explicitly reports `offline` (case insensitive), when the device disappears, or when polling fails. A missing connection status preserves the existing availability behavior. An online device with power switched off remains available. `connected_at` is a connection timestamp, not a heartbeat; these fields are also included in diagnostics.
+The coordinator retains `connection_status` and `connected_at` from the raw device list. All entities become unavailable when Ayla explicitly reports `offline` (case insensitive), when the device disappears, or when account polling fails. A property request failure only marks the affected device unavailable until a successful refresh. A missing connection status preserves the existing availability behavior. An online device with power switched off remains available. `connected_at` is a connection timestamp, not a heartbeat; these fields are also included in diagnostics.
 
 ## Files
 
@@ -51,7 +51,7 @@ is not used as a device identifier. MAC addresses are kept out of diagnostics.
 References: [Ayla device-list response](https://content.aylanetworks.com/Archive/Build-a-Connnected-Device.pdf)
 (device-list example), [Home Assistant device registry](https://developers.home-assistant.io/docs/device_registry_index/).
 
-On setup, each device returned by the cloud is checked against the platforms:
+If a device’s initial property request fails or returns an empty list, discovery waits until a poll returns properties. On setup, each device returned by the cloud is checked against the platforms:
 
 - `gdo` becomes a garage door cover.
 - A device with `light_control` and `light_name` properties becomes a light.
@@ -117,7 +117,7 @@ Captured states are kept in memory on the coordinator. A restart clears them.
 Downloading diagnostics (**Settings > Devices & services > Noma IQ > Download diagnostics**) returns:
 
 - `devices`: each device's name, `oem_model`, model number, and property values.
-- `captured_states`: every capture so far.
+- `captured_states`: the latest 100 captures per account.
 
 The download omits the config entry credentials and device serial numbers as top-level fields. Property values and device names may still contain identifying information, so review the file before sharing it.
 
@@ -126,7 +126,6 @@ The download omits the config entry credentials and device serial numbers as top
 Scripts in `tools/` run outside Home Assistant and need `NOMAIQ_USER` and `NOMAIQ_PASS` set in the environment. They read the client ID and secret from `const.py`.
 
 - `discover_devices.py`: signs in, lists devices, and prints each device's properties. It only reads data.
-- `write_test.py`: changes the target humidity on the dehumidifier, reads it back, and restores the original value. It asks for confirmation first, and it changes the real device.
 
 ## Adding support for a device
 

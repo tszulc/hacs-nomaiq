@@ -24,14 +24,17 @@ async def async_setup_entry(
     """Set up the Noma IQ Light platform."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
 
-    for device in coordinator.data:
-        if (
-            "light_control" in device.properties_full
-            and "light_name" in device.properties_full
-        ):
-            async_add_entities(
-                [NomaIQLightEntity(coordinator, device)], update_before_add=False
-            )
+    def add_devices(devices):
+        for device in devices:
+            if (
+                "light_control" in device.properties_full
+                and "light_name" in device.properties_full
+            ):
+                async_add_entities(
+                    [NomaIQLightEntity(coordinator, device)], update_before_add=False
+                )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQLightEntity(NomaIQEntity, LightEntity):
@@ -44,7 +47,6 @@ class NomaIQLightEntity(NomaIQEntity, LightEntity):
     ) -> None:
         """Initialize a NomaIQ light."""
         super().__init__(coordinator, device)
-        self._device = device
         self._attr_supported_color_modes = {ColorMode.ONOFF}
         self._attr_color_mode = ColorMode.ONOFF
         self._attr_name = device.get_property_value("light_name") or device.name
@@ -54,22 +56,16 @@ class NomaIQLightEntity(NomaIQEntity, LightEntity):
     @property
     def is_on(self) -> bool | None:
         """Return true if light is on."""
-        data: list[ayla_iot_unofficial.device.Device] = self.coordinator.data
-        device: ayla_iot_unofficial.device.Device | None = next(
-            (d for d in data if d.serial_number == self._device.serial_number),
-            None,
-        )
+        device = self.coordinator.device(self._serial)
         return device and device.get_property_value("light_control")
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn device on."""
-        device = self.coordinator.device(self._device.serial_number)
-        await device.async_set_property_value("light_control", 1)
+        await self._async_write("light_control", 1)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn device off."""
-        device = self.coordinator.device(self._device.serial_number)
-        await device.async_set_property_value("light_control", 0)
+        await self._async_write("light_control", 0)
 
     async def async_update(self) -> None:
         """Update the light state."""

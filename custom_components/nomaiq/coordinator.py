@@ -1,14 +1,20 @@
 """Coordinator for nomaiq."""
 
+from collections import deque
 from datetime import timedelta
-from typing import Any, Set
+from typing import Any
 
+from aiohttp import ClientError
 import ayla_iot_unofficial
 
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DOMAIN, NORMAL_UPDATE_INTERVAL, TRANSITION_UPDATE_INTERVAL
+
+
+TRANSITION_TIMEOUT = 90
 
 
 def properties_snapshot(device: ayla_iot_unofficial.device.Device) -> dict[str, Any]:
@@ -34,19 +40,24 @@ class NomaIQDataUpdateCoordinator(
         logger,
         update_interval: timedelta,
         api: ayla_iot_unofficial.AylaApi,
+        config_entry=None,
     ) -> None:
         """Initialize global data updater."""
         self._api = api
-        self._devices_in_transition: Set[str] = set()  # Track devices opening/closing
+        # Deadline and pre-command status. Ayla can echo that status after a write.
+        self._pending_commands: dict[str, tuple[float, str | None]] = {}
+        self._devices_in_transition: set[str] = set()
         self._last_full_update = 0  # Track when we last did a full update
-        self.snapshots: list[dict[str, Any]] = []  # Captured states, kept until restart
+        self.snapshots: deque[dict[str, Any]] = deque(maxlen=100)
         self.connection_info: dict[str, dict[str, Any]] = {}
+        self._failed_devices: set[str] = set()
         self.mac_addresses: dict[str, str | None] = {}
 
         super().__init__(
             hass,
             logger,
             name=DOMAIN,
+            config_entry=config_entry,
             update_interval=update_interval,
             update_method=self._async_update_data,
         )
@@ -56,31 +67,57 @@ class NomaIQDataUpdateCoordinator(
         """Return the API instance."""
         return self._api
 
-    def set_device_transition_state(
-        self, device_serial: str, in_transition: bool
-    ) -> None:
-        """Set whether a device is in transition state (opening/closing)."""
-        if in_transition:
-            self._devices_in_transition.add(device_serial)
-            # Switch to faster update interval if not already set
-            if self.update_interval.total_seconds() != TRANSITION_UPDATE_INTERVAL:
-                self.update_interval = timedelta(seconds=TRANSITION_UPDATE_INTERVAL)
-                self.logger.debug(
-                    "Switched to fast update interval for device %s", device_serial
-                )
-        else:
-            self._devices_in_transition.discard(device_serial)
-            # Switch back to normal interval if no devices are in transition
-            if (
-                not self._devices_in_transition
-                and self.update_interval.total_seconds() != NORMAL_UPDATE_INTERVAL
-            ):
-                self.update_interval = timedelta(seconds=NORMAL_UPDATE_INTERVAL)
-                self.logger.debug("Switched back to normal update interval")
+    def setup_devices(self, entry, add_devices) -> None:
+        """Discover devices once, including those missing from a partial first poll."""
+        ready = [device for device in self.data if device.properties_full]
+        pending = self._failed_devices.union(
+            device.serial_number for device in self.data if not device.properties_full
+        )
+        add_devices(ready)
+        if not pending:
+            return
 
-    def is_device_in_transition(self, device_serial: str) -> bool:
-        """Check if a device is currently in transition state."""
-        return device_serial in self._devices_in_transition
+        def discover_recovered() -> None:
+            recovered = [
+                device for device in self.data
+                if device.serial_number in pending and device.properties_full
+            ]
+            if recovered:
+                add_devices(recovered)
+                pending.difference_update(device.serial_number for device in recovered)
+                if not pending:
+                    unsubscribe()
+
+        unsubscribe = self.async_add_listener(discover_recovered)
+        entry.async_on_unload(lambda: unsubscribe() if pending else None)
+
+    def set_device_transition_state(
+        self, device_serial: str, in_transition: bool, source: str | None = None
+    ) -> None:
+        if in_transition:
+            deadline = self.hass.loop.time() + TRANSITION_TIMEOUT
+            self._pending_commands[device_serial] = (deadline, source)
+            self._devices_in_transition.add(device_serial)
+        else:
+            self._pending_commands.pop(device_serial, None)
+            self._devices_in_transition.discard(device_serial)
+        self._update_poll_interval()
+
+    def _update_poll_interval(self) -> None:
+        interval = (
+            TRANSITION_UPDATE_INTERVAL if self._devices_in_transition else NORMAL_UPDATE_INTERVAL
+        )
+        self.update_interval = timedelta(seconds=interval)
+
+    def command_pending(self, serial: str, status: str) -> bool:
+        """Avoid repeating a toggle while Ayla still reports the starting state."""
+        pending = self._pending_commands.get(serial)
+        if pending is None:
+            return False
+        if self.hass.loop.time() >= pending[0]:
+            self.set_device_transition_state(serial, False)
+            return False
+        return pending[1] == status
 
     def device(self, serial: str) -> ayla_iot_unofficial.device.Device | None:
         """Return the latest object for a device, including after a poll replaces it."""
@@ -91,6 +128,8 @@ class NomaIQDataUpdateCoordinator(
 
     def is_device_available(self, serial: str) -> bool:
         """Treat an explicit offline status as unavailable, even with cached values."""
+        if serial in self._failed_devices:
+            return False
         status = self.connection_info.get(serial, {}).get("connection_status")
         return self.device(serial) is not None and (
             not isinstance(status, str) or status.casefold() != "offline"
@@ -98,60 +137,70 @@ class NomaIQDataUpdateCoordinator(
 
     async def _async_update_data(self) -> list[ayla_iot_unofficial.device.Device]:
         """Fetch data."""
+        for serial, (deadline, _) in list(self._pending_commands.items()):
+            if self.hass.loop.time() >= deadline:
+                self.set_device_transition_state(serial, False)
+        # Only the exact commands pending before this poll can be completed by it.
+        transitions = self._pending_commands.copy()
         try:
             try:
                 self._api.check_auth()
             except ayla_iot_unofficial.AylaAuthExpiringError:
                 await self._api.async_refresh_auth()
-            except Exception as ex:
-                self.logger.error("Failed to refresh auth: %s", ex)
-                raise UpdateFailed("Failed to refresh auth") from ex
+            except ayla_iot_unofficial.AylaNotAuthedError:
+                await self._api.async_sign_in()
 
             # The library's async_get_devices() discards connection metadata.
             # Noma IQ platforms use generic property-based devices.
-            raw_devices = await self._api.async_list_devices()
-            devices = [
-                ayla_iot_unofficial.device.Device(self._api, raw, europe=self._api.europe)
-                for raw in raw_devices
-            ]
+            raw_devices = [raw for raw in await self._api.async_list_devices()
+                           if isinstance(raw, dict) and raw.get("dsn")]
+            for serial in transitions.keys() - {r["dsn"] for r in raw_devices}:
+                if transitions[serial] is self._pending_commands.get(serial):
+                    # A transient omission cannot confirm the outcome of a toggle.
+                    self._devices_in_transition.discard(serial)
+            self._update_poll_interval()
             current_time = self.hass.loop.time()
-
-            # Determine if this should be a full update or transition-only update
             is_full_update = (
-                self.update_interval.total_seconds() == NORMAL_UPDATE_INTERVAL
+                not self._devices_in_transition
                 or current_time - self._last_full_update >= NORMAL_UPDATE_INTERVAL
             )
-
-            if is_full_update:
-                # Full update: update all devices
-                self.logger.debug("Performing full update of all devices")
-                for device in devices:
-                    await device.async_update()
-                self._last_full_update = current_time
-            else:
-                # Transition update: only update devices in transition
-                self.logger.debug(
-                    "Performing transition update for %d devices",
-                    len(self._devices_in_transition),
-                )
-                previous = {device.serial_number: device for device in self.data or []}
-                for device in devices:
-                    if device.serial_number in self._devices_in_transition:
+            previous = {device.serial_number: device for device in self.data or []}
+            devices = []
+            failed = set()
+            for raw in raw_devices:
+                serial = raw["dsn"]
+                old = previous.get(serial)
+                try:
+                    device = ayla_iot_unofficial.device.Device(
+                        self._api, {"mac": None, "lan_ip": None, "model": None, **raw},
+                        europe=self._api.europe,
+                    )
+                    if is_full_update or serial in self._pending_commands or not old:
                         await device.async_update()
-                        # Check if device status has changed from transition to stable
-                        door_status = device.get_property_value("door_status")
-                        if door_status in ["opened", "closed"]:
-                            self.set_device_transition_state(
-                                device.serial_number, False
-                            )
-                            self.logger.debug(
-                                "Device %s transition completed, status: %s",
-                                device.serial_number,
-                                door_status,
-                            )
-                    elif old := previous.get(device.serial_number):
+                    else:
                         device.properties_full = old.properties_full
+                        if serial in self._failed_devices:
+                            failed.add(serial)
+                except (ClientError, OSError, TimeoutError, ValueError, KeyError, TypeError) as err:
+                    self.logger.warning("Device refresh failed (%s)", type(err).__name__)
+                    failed.add(serial)
+                    if old:
+                        devices.append(old)
+                    continue
+                devices.append(device)
+                if (serial in transitions
+                        and transitions[serial] is self._pending_commands.get(serial)):
+                    status = device.get_property_value("door_status")
+                    if status in ("opened", "closed") and not self.command_pending(serial, status):
+                        self.set_device_transition_state(serial, False)
+            if raw_devices and not devices:
+                raise UpdateFailed("No device could be loaded")
+            if is_full_update:
+                self._last_full_update = current_time
+            self._failed_devices = failed
 
+        except (ayla_iot_unofficial.AylaAuthError, ayla_iot_unofficial.AylaNotAuthedError) as ex:
+            raise ConfigEntryAuthFailed("Ayla authentication failed") from ex
         except Exception as ex:
             raise UpdateFailed(f"Exception on getting states: {ex}") from ex
         else:

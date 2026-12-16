@@ -62,12 +62,15 @@ def load_modules():
     ayla.device = SimpleNamespace(Device=Device)
     ayla.AylaApi = object
     ayla.AylaAuthExpiringError = type("AylaAuthExpiringError", (Exception,), {})
+    ayla.AylaAuthError = type("AylaAuthError", (Exception,), {})
+    ayla.AylaNotAuthedError = type("AylaNotAuthedError", (Exception,), {})
     dependencies = {
         package.__name__: package,
         "ayla_iot_unofficial": ayla,
         "ayla_iot_unofficial.device": ayla.device,
         "homeassistant.core": SimpleNamespace(HomeAssistant=object),
         "homeassistant.exceptions": SimpleNamespace(
+            ConfigEntryAuthFailed=PermissionError,
             ServiceValidationError=ValueError, HomeAssistantError=RuntimeError
         ),
         "homeassistant.components.button": SimpleNamespace(ButtonEntity=object),
@@ -209,7 +212,6 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.entity("living")._attr_device_info["connections"],
                                  {("mac", "aa:bb:cc:dd:ee:ff")})
 
-
     async def test_existing_entity_recovers_and_follows_replacement_objects(self):
         await self.refresh()
         entity = self.entity("living")
@@ -273,6 +275,14 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.coordinator.device("living").properties_full, old.properties_full)
         self.coordinator.device("living").async_update.assert_not_awaited()
         self.assertTrue(self.entity("living").available)
+
+    async def test_diagnostics_keep_latest_100_captures(self):
+        await self.refresh()
+        self.coordinator.snapshots.extend({"id": i} for i in range(101))
+        result = await diagnostics.async_get_config_entry_diagnostics(
+            None, SimpleNamespace(runtime_data=self.coordinator)
+        )
+        self.assertEqual(result["captured_states"], [{"id": i} for i in range(1, 101)])
 
     async def test_diagnostics_include_connection_fields_without_serials(self):
         self.raw[0]["mac"] = "AABBCCDDEEFF"

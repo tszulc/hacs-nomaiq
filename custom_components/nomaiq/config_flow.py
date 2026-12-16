@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from aiohttp import ClientError
 import ayla_iot_unofficial
 import voluptuous as vol
 
@@ -61,10 +62,10 @@ class NomaIQConfigFlow(ConfigFlow, domain=DOMAIN):
             self._async_abort_entries_match({CONF_USERNAME: user_input[CONF_USERNAME]})
             try:
                 await validate_input(self.hass, user_input)
-            except ayla_iot_unofficial.AylaApiError:
-                errors["base"] = "cannot_connect"
             except ayla_iot_unofficial.AylaAuthError:
                 errors["base"] = "invalid_auth"
+            except (ayla_iot_unofficial.AylaError, ClientError, TimeoutError):
+                errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
@@ -84,10 +85,10 @@ class NomaIQConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             try:
                 await validate_input(self.hass, user_input)
-            except ayla_iot_unofficial.AylaApiError:
-                errors["base"] = "cannot_connect"
             except ayla_iot_unofficial.AylaAuthError:
                 errors["base"] = "invalid_auth"
+            except (ayla_iot_unofficial.AylaError, ClientError, TimeoutError):
+                errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"

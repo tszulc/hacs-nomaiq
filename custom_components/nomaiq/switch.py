@@ -11,11 +11,9 @@ import ayla_iot_unofficial.device
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NomaIQConfigEntry
-from .const import DOMAIN
 from .coordinator import NomaIQDataUpdateCoordinator
 from .entity import NomaIQEntity
 from .device import is_humidifier
@@ -73,17 +71,21 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Noma IQ Switch platform."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
-    entities: list[NomaIQSwitchEntity] = []
 
-    for device in coordinator.data:
-        for property_name, property_data in device.properties_full.items():
-            if _is_switch_property(device, property_name, property_data):
-                entities.append(
-                    NomaIQSwitchEntity(coordinator, device, property_name, property_data)
-                )
+    def add_devices(devices):
+        entities: list[NomaIQSwitchEntity] = []
 
-    if entities:
-        async_add_entities(entities, update_before_add=False)
+        for device in devices:
+            for property_name, property_data in device.properties_full.items():
+                if _is_switch_property(device, property_name, property_data):
+                    entities.append(
+                        NomaIQSwitchEntity(coordinator, device, property_name, property_data)
+                    )
+
+        if entities:
+            async_add_entities(entities, update_before_add=False)
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
@@ -98,7 +100,6 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     ) -> None:
         """Initialize the switch entity."""
         super().__init__(coordinator, device)
-        self._device = device
         self._property_name = property_name
         self._is_outlet_property = _is_outlet_property(property_name)
         self._optimistic_state: bool | None = None
@@ -108,14 +109,6 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
         self._attr_unique_id = (
             f"nomaiq_switch_{device.serial_number}_{property_name.lower()}"
         )
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, device.serial_number)},
-            name=device.name,
-        )
-
-    def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:
-        """Get the current device from coordinator data."""
-        return self.coordinator.device(self._device.serial_number)
 
     @property
     def is_on(self) -> bool | None:
@@ -126,7 +119,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
         ):
             return self._optimistic_state
         self._optimistic_state = None
-        device = self._get_current_device()
+        device = self.coordinator.device(self._serial)
         if device is None:
             return None
         value = device.get_property_value(self._property_name)
@@ -137,7 +130,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn device on."""
         value: bool | int = 1 if self._is_outlet_property else True
-        await self._get_current_device().async_set_property_value(
+        await self._async_write(
             self._property_name, value
         )
         self._optimistic_state = True
@@ -148,7 +141,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn device off."""
         value: bool | int = 0 if self._is_outlet_property else False
-        await self._get_current_device().async_set_property_value(
+        await self._async_write(
             self._property_name, value
         )
         self._optimistic_state = False
@@ -160,7 +153,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     def _handle_coordinator_update(self) -> None:
         """Clear optimistic state once the cloud confirms it."""
         if self._optimistic_state is not None:
-            device = self._get_current_device()
+            device = self.coordinator.device(self._serial)
             if device is not None:
                 actual = device.get_property_value(self._property_name)
                 if actual is not None and bool(actual) == self._optimistic_state:

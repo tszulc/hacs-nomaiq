@@ -8,11 +8,9 @@ import ayla_iot_unofficial.device
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NomaIQConfigEntry
-from .const import DOMAIN
 from .coordinator import NomaIQDataUpdateCoordinator
 from .device import is_dehumidifier, is_humidifier
 from .entity import NomaIQEntity, NomaIQPropertyEntity
@@ -40,19 +38,22 @@ async def async_setup_entry(
     """Set up select controls based on device model."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
 
-    for device in coordinator.data:
-        if is_humidifier(device):
-            for name, base_type, label, values in HUMIDIFIER_SELECTS:
-                prop = device.properties_full.get(name, {})
-                if prop.get("base_type") == base_type and not prop.get("read_only", True):
-                    async_add_entities([
-                        NomaIQHumidifierSelectEntity(coordinator, device, name, label, values)
-                    ])
-        elif is_dehumidifier(device):
-            async_add_entities(
-                [NomaIQDehumidifierFanSpeedEntity(coordinator, device)],
-                update_before_add=False,
-            )
+    def add_devices(devices):
+        for device in devices:
+            if is_humidifier(device):
+                for name, base_type, label, values in HUMIDIFIER_SELECTS:
+                    prop = device.properties_full.get(name, {})
+                    if prop.get("base_type") == base_type and not prop.get("read_only", True):
+                        async_add_entities([
+                            NomaIQHumidifierSelectEntity(coordinator, device, name, label, values)
+                        ])
+            elif is_dehumidifier(device):
+                async_add_entities(
+                    [NomaIQDehumidifierFanSpeedEntity(coordinator, device)],
+                    update_before_add=False,
+                )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQHumidifierSelectEntity(NomaIQPropertyEntity, SelectEntity):
@@ -95,22 +96,12 @@ class NomaIQDehumidifierFanSpeedEntity(NomaIQEntity, SelectEntity):
     ) -> None:
         """Initialize the fan speed select."""
         super().__init__(coordinator, device)
-        self._device = device
         self._attr_unique_id = f"nomaiq_dehumidifier_fan_{device.serial_number}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, device.serial_number)},
-            name=device.name,
-            model=device.device_model_number,
-        )
-
-    def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:
-        """Get the current device from coordinator data."""
-        return self.coordinator.device(self._device.serial_number)
 
     @property
     def current_option(self) -> str | None:
         """Return the current fan speed as an app label."""
-        device = self._get_current_device()
+        device = self.coordinator.device(self._serial)
         raw = device.get_property_value("fan_speed") if device else None
         return RAW_TO_FAN.get(raw)
 
@@ -119,6 +110,6 @@ class NomaIQDehumidifierFanSpeedEntity(NomaIQEntity, SelectEntity):
         raw = FAN_TO_RAW.get(option)
         if raw is None:
             raise ValueError(f"Unsupported fan speed: {option}")
-        await self._get_current_device().async_set_property_value("fan_speed", raw)
+        await self._async_write("fan_speed", raw)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
