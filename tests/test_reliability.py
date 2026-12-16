@@ -239,3 +239,14 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HomeAssistantError):
             await door.async_close_cover()
         door._async_write.assert_not_awaited()
+
+    async def test_timeout_after_toggle_blocks_retry_while_position_lags(self):
+        door = self.make_door("opened")
+        del door._async_write
+        self.coord.data[0].properties_full["door_toggle"] = {"read_only": False}
+        self.api.async_request = AsyncMock(side_effect=TimeoutError())
+        with self.assertRaisesRegex(HomeAssistantError, "Could not confirm"):
+            await door.async_close_cover()
+        with self.assertRaisesRegex(ServiceValidationError, "previous garage command"):
+            await door.async_close_cover()
+        self.api.async_request.assert_awaited_once()

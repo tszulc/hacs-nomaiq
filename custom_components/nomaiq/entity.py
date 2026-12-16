@@ -18,6 +18,10 @@ from .const import DOMAIN
 from .coordinator import NomaIQDataUpdateCoordinator
 
 
+class UnconfirmedWrite(HomeAssistantError):
+    """Ayla may have received the request before the connection failed."""
+
+
 class NomaIQEntity(CoordinatorEntity[NomaIQDataUpdateCoordinator]):
     """An entity whose availability follows the device's cloud connection."""
 
@@ -63,10 +67,12 @@ class NomaIQEntity(CoordinatorEntity[NomaIQDataUpdateCoordinator]):
                 "POST", endpoint, json={"datapoint": {"value": value}},
                 timeout=ClientTimeout(total=api.timeout),
             ) as response:
+                if response.status >= 500 or response.status == 408:
+                    raise UnconfirmedWrite(f"Could not confirm {name} (HTTP {response.status})")
                 if not 200 <= response.status < 300:
                     raise HomeAssistantError(f"Ayla rejected {name} (HTTP {response.status})")
-        except (ClientError, TimeoutError, ayla_iot_unofficial.AylaError) as err:
-            raise HomeAssistantError(f"Could not confirm {name}. Check device state.") from err
+        except (ClientError, OSError, TimeoutError, ayla_iot_unofficial.AylaError) as err:
+            raise UnconfirmedWrite(f"Could not confirm {name}. Check device state.") from err
 
 
 class NomaIQPropertyEntity(NomaIQEntity):

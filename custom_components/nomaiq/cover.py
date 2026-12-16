@@ -21,7 +21,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NomaIQConfigEntry
 from .coordinator import NomaIQDataUpdateCoordinator
-from .entity import NomaIQEntity
+from .entity import NomaIQEntity, UnconfirmedWrite
 
 
 async def async_setup_entry(
@@ -113,7 +113,12 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
                 raise ServiceValidationError("Command is invalid for the current door position")
             if self.coordinator.command_pending(self._serial, status):
                 raise ServiceValidationError("Waiting for the previous garage command")
-            await self._async_write("door_toggle", str(int(time.time())))
+            try:
+                await self._async_write("door_toggle", str(int(time.time())))
+            except (UnconfirmedWrite, asyncio.CancelledError):
+                # A lost response does not mean the garage ignored the toggle.
+                self.coordinator.set_device_transition_state(self._serial, True, status)
+                raise
             self.coordinator.set_device_transition_state(self._serial, True, status)
             await self.coordinator.async_refresh()
 
