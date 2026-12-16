@@ -14,7 +14,8 @@ from homeassistant.components.cover import (
     CoverDeviceClass,
     CoverEntityFeature,
 )
-from homeassistant.exceptions import ServiceValidationError
+from aiohttp import ClientError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -89,8 +90,20 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
     async def _async_toggle(self, target: str) -> None:
         """Only send a toggle when its effect is known."""
         async with self._command_lock:
-            await self.coordinator.async_refresh_door(self._serial)
-            status = self._get_door_status()
+            device = self.coordinator.device(self._serial)
+            if not device or not self.available:
+                raise ServiceValidationError("Garage door is unavailable")
+            try:
+                records = await self.coordinator.api.async_list_devices()
+                raw = next((r for r in records if r.get("dsn") == self._serial), None)
+                if not raw or str(raw.get("connection_status")).casefold() == "offline":
+                    raise ServiceValidationError("Garage door is unavailable")
+                # Read position last. No other device should delay the toggle.
+                await device.async_update()
+            except (ClientError, OSError, ValueError, KeyError, TypeError,
+                    ayla_iot_unofficial.AylaError) as err:
+                raise HomeAssistantError("Cannot refresh the garage door") from err
+            status = device.get_property_value("door_status")
             if not self.available or status not in ("closed", "opened", "opening", "closing"):
                 raise ServiceValidationError("Cannot confirm the garage door position")
             if status == target:

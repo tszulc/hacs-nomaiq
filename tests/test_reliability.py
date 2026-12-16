@@ -119,6 +119,8 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
 
     def make_door(self, status):
         device = Mock(serial_number="door", properties_full={})
+        self.api.async_list_devices.return_value = [{"dsn": "door"}]
+        device.async_update = AsyncMock()
         device.get_property_value.return_value = status
         self.coord.data = [device]
         self.coord.async_refresh = AsyncMock()
@@ -150,11 +152,16 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         async def refresh():
             device.get_property_value.return_value = "opened"
 
-        self.coord.async_refresh.side_effect = refresh
+        device.async_update.side_effect = refresh
+        plug = Mock(serial_number="plug", async_update=AsyncMock())
+        self.coord.data.append(plug)
         await door.async_open_cover()
         door._async_write.assert_not_awaited()
         await door.async_close_cover()
-        self.assertEqual(self.coord.async_refresh.await_count, 3)
+        plug.async_update.assert_not_awaited()
+        self.coord.async_refresh.assert_awaited_once()
+        device.async_update.assert_awaited()
+
         self.assertEqual(self.coord.update_interval.total_seconds(), 2)
         with self.assertRaises(ServiceValidationError):
             await door.async_close_cover()
@@ -221,3 +228,14 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e.unique_id for e in added],
                          ["nomaiq_switch_early_outlet1", "nomaiq_switch_late_outlet1"])
         entry.async_on_unload.call_args.args[0]()
+
+    async def test_offline_or_unreachable_door_never_toggles(self):
+        door = self.make_door("opened")
+        self.api.async_list_devices.return_value = [{"dsn": "door", "connection_status": "Offline"}]
+        with self.assertRaises(ServiceValidationError):
+            await door.async_close_cover()
+        self.api.async_list_devices.return_value = [{"dsn": "door"}]
+        self.coord.data[0].async_update.side_effect = TimeoutError()
+        with self.assertRaises(HomeAssistantError):
+            await door.async_close_cover()
+        door._async_write.assert_not_awaited()

@@ -46,7 +46,6 @@ class NomaIQDataUpdateCoordinator(
         self._api = api
         # Deadline and pre-command status. Ayla can echo that status after a write.
         self._devices_in_transition: dict[str, tuple[float, str | None]] = {}
-        self._force_refresh: set[str] = set()
         self._last_full_update = 0  # Track when we last did a full update
         self.snapshots: deque[dict[str, Any]] = deque(maxlen=100)
         self.connection_info: dict[str, dict[str, Any]] = {}
@@ -84,14 +83,6 @@ class NomaIQDataUpdateCoordinator(
 
         unsubscribe = self.async_add_listener(discover_recovered)
         entry.async_on_unload(lambda: unsubscribe() if pending else None)
-
-    async def async_refresh_door(self, serial: str) -> None:
-        """Read this door even during another door's fast polling cycle."""
-        self._force_refresh.add(serial)
-        try:
-            await self.async_refresh()
-        finally:
-            self._force_refresh.discard(serial)
 
     def set_device_transition_state(
         self, device_serial: str, in_transition: bool, source: str | None = None
@@ -162,8 +153,7 @@ class NomaIQDataUpdateCoordinator(
                         self._api, {"mac": None, "lan_ip": None, "model": None, **raw},
                         europe=self._api.europe,
                     )
-                    if (is_full_update or serial in self._devices_in_transition
-                            or serial in self._force_refresh or not old):
+                    if is_full_update or serial in self._devices_in_transition or not old:
                         await device.async_update()
                     else:
                         device.properties_full = old.properties_full
