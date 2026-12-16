@@ -44,16 +44,19 @@ async def async_setup_entry(
     """Set up the humidity control entity for each supported model."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
 
-    for device in coordinator.data:
-        if is_humidifier(device):
-            power = device.properties_full.get("power_switch", {})
-            if power.get("base_type") == "boolean" and not power.get("read_only", True):
-                async_add_entities([NomaIQHumidifierEntity(coordinator, device)])
-        elif is_dehumidifier(device):
-            async_add_entities(
-                [NomaIQDehumidifierEntity(coordinator, device)],
-                update_before_add=False,
-            )
+    def add_devices(devices):
+        for device in devices:
+            if is_humidifier(device):
+                power = device.properties_full.get("power_switch", {})
+                if power.get("base_type") == "boolean" and not power.get("read_only", True):
+                    async_add_entities([NomaIQHumidifierEntity(coordinator, device)])
+            elif is_dehumidifier(device):
+                async_add_entities(
+                    [NomaIQDehumidifierEntity(coordinator, device)],
+                    update_before_add=False,
+                )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQHumidifierEntity(NomaIQPropertyEntity, HumidifierEntity):

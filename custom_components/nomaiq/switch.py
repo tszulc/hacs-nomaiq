@@ -71,17 +71,21 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Noma IQ Switch platform."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
-    entities: list[NomaIQSwitchEntity] = []
 
-    for device in coordinator.data:
-        for property_name, property_data in device.properties_full.items():
-            if _is_switch_property(device, property_name, property_data):
-                entities.append(
-                    NomaIQSwitchEntity(coordinator, device, property_name, property_data)
-                )
+    def add_devices(devices):
+        entities: list[NomaIQSwitchEntity] = []
 
-    if entities:
-        async_add_entities(entities, update_before_add=False)
+        for device in devices:
+            for property_name, property_data in device.properties_full.items():
+                if _is_switch_property(device, property_name, property_data):
+                    entities.append(
+                        NomaIQSwitchEntity(coordinator, device, property_name, property_data)
+                    )
+
+        if entities:
+            async_add_entities(entities, update_before_add=False)
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):

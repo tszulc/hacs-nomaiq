@@ -38,19 +38,22 @@ async def async_setup_entry(
     """Set up select controls based on device model."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
 
-    for device in coordinator.data:
-        if is_humidifier(device):
-            for name, base_type, label, values in HUMIDIFIER_SELECTS:
-                prop = device.properties_full.get(name, {})
-                if prop.get("base_type") == base_type and not prop.get("read_only", True):
-                    async_add_entities([
-                        NomaIQHumidifierSelectEntity(coordinator, device, name, label, values)
-                    ])
-        elif is_dehumidifier(device):
-            async_add_entities(
-                [NomaIQDehumidifierFanSpeedEntity(coordinator, device)],
-                update_before_add=False,
-            )
+    def add_devices(devices):
+        for device in devices:
+            if is_humidifier(device):
+                for name, base_type, label, values in HUMIDIFIER_SELECTS:
+                    prop = device.properties_full.get(name, {})
+                    if prop.get("base_type") == base_type and not prop.get("read_only", True):
+                        async_add_entities([
+                            NomaIQHumidifierSelectEntity(coordinator, device, name, label, values)
+                        ])
+            elif is_dehumidifier(device):
+                async_add_entities(
+                    [NomaIQDehumidifierFanSpeedEntity(coordinator, device)],
+                    update_before_add=False,
+                )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQHumidifierSelectEntity(NomaIQPropertyEntity, SelectEntity):

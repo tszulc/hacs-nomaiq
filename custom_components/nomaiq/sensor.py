@@ -18,12 +18,16 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    entities = [
-        NomaIQIndoorHumiditySensor(coordinator, device, "indoor_humidity", "Indoor humidity")
-        for device in coordinator.data
-        if is_dehumidifier(device) and "indoor_humidity" in device.properties_full
-    ]
-    async_add_entities(entities)
+
+    def add_devices(devices):
+        entities = [
+            NomaIQIndoorHumiditySensor(coordinator, device, "indoor_humidity", "Indoor humidity")
+            for device in devices
+            if is_dehumidifier(device) and "indoor_humidity" in device.properties_full
+        ]
+        async_add_entities(entities)
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQIndoorHumiditySensor(NomaIQPropertyEntity, SensorEntity):

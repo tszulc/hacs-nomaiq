@@ -14,7 +14,7 @@ from custom_components.nomaiq import async_unload_entry, config_flow
 from homeassistant.exceptions import ServiceValidationError
 from custom_components.nomaiq.cover import NomaIQGarageDoorOpenerEntity
 from custom_components.nomaiq.select import NomaIQDehumidifierFanSpeedEntity
-from custom_components.nomaiq.switch import NomaIQSwitchEntity
+from custom_components.nomaiq.switch import NomaIQSwitchEntity, async_setup_entry
 from custom_components.nomaiq.coordinator import NomaIQDataUpdateCoordinator
 
 
@@ -196,3 +196,28 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UpdateFailed):
             await self.coord._async_update_data()
         self.assertEqual(self.coord.update_interval.total_seconds(), 30)
+
+    async def test_first_poll_failure_discovers_recovered_switch_once(self):
+        self.api.async_list_devices.return_value = [
+            dict(dsn=serial, key=1, product_name=serial, oem_model="plug-2")
+            for serial in ("early", "late")
+        ]
+
+        async def update(device):
+            if device.serial_number == "late" and self.coord.data is None:
+                raise TimeoutError()
+            device.properties_full["outlet1"] = {"base_type": "boolean", "read_only": False}
+
+        added = []
+        entry = Mock(runtime_data=self.coord)
+        with patch.object(ayla.device.Device, "async_update", update):
+            with self.assertLogs("custom_components.nomaiq", level="WARNING"):
+                self.coord.data = await self.coord._async_update_data()
+            await async_setup_entry(None, entry, lambda new, **kw: added.extend(new))
+            self.assertEqual(len(added), 1)
+            for _ in range(2):
+                self.coord.data = await self.coord._async_update_data()
+                self.coord.async_update_listeners()
+        self.assertEqual([e.unique_id for e in added],
+                         ["nomaiq_switch_early_outlet1", "nomaiq_switch_late_outlet1"])
+        entry.async_on_unload.call_args.args[0]()

@@ -51,7 +51,7 @@ is not used as a device identifier. MAC addresses are kept out of diagnostics.
 References: [Ayla device-list response](https://content.aylanetworks.com/Archive/Build-a-Connnected-Device.pdf)
 (device-list example), [Home Assistant device registry](https://developers.home-assistant.io/docs/device_registry_index/).
 
-On setup, each device returned by the cloud is checked against the platforms:
+Devices that fail their initial property request are discovered on their first successful poll. On setup, each device returned by the cloud is checked against the platforms:
 
 - `gdo` becomes a garage door cover.
 - A device with `light_control` and `light_name` properties becomes a light.

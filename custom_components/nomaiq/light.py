@@ -24,14 +24,17 @@ async def async_setup_entry(
     """Set up the Noma IQ Light platform."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
 
-    for device in coordinator.data:
-        if (
-            "light_control" in device.properties_full
-            and "light_name" in device.properties_full
-        ):
-            async_add_entities(
-                [NomaIQLightEntity(coordinator, device)], update_before_add=False
-            )
+    def add_devices(devices):
+        for device in devices:
+            if (
+                "light_control" in device.properties_full
+                and "light_name" in device.properties_full
+            ):
+                async_add_entities(
+                    [NomaIQLightEntity(coordinator, device)], update_before_add=False
+                )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQLightEntity(NomaIQEntity, LightEntity):

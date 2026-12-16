@@ -31,13 +31,16 @@ async def async_setup_entry(
     """Set up the Noma IQ Cover platform."""
     coordinator: NomaIQDataUpdateCoordinator = entry.runtime_data
 
-    for device in coordinator.data:
-        if device.oem_model_number == "gdo":
-            # Garage Door Opener
-            async_add_entities(
-                [NomaIQGarageDoorOpenerEntity(coordinator, device)],
-                update_before_add=False,
-            )
+    def add_devices(devices):
+        for device in devices:
+            if device.oem_model_number == "gdo":
+                # Garage Door Opener
+                async_add_entities(
+                    [NomaIQGarageDoorOpenerEntity(coordinator, device)],
+                    update_before_add=False,
+                )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):

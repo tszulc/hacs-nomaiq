@@ -67,6 +67,24 @@ class NomaIQDataUpdateCoordinator(
         """Return the API instance."""
         return self._api
 
+    def setup_devices(self, entry, add_devices) -> None:
+        """Discover devices once, including those missing from a partial first poll."""
+        add_devices(self.data)
+        pending = self._failed_devices.difference(device.serial_number for device in self.data)
+        if not pending:
+            return
+
+        def discover_recovered() -> None:
+            recovered = [device for device in self.data if device.serial_number in pending]
+            if recovered:
+                add_devices(recovered)
+                pending.difference_update(device.serial_number for device in recovered)
+                if not pending:
+                    unsubscribe()
+
+        unsubscribe = self.async_add_listener(discover_recovered)
+        entry.async_on_unload(lambda: unsubscribe() if pending else None)
+
     async def async_refresh_door(self, serial: str) -> None:
         """Read this door even during another door's fast polling cycle."""
         self._force_refresh.add(serial)

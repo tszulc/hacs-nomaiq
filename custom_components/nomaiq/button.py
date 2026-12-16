@@ -14,16 +14,20 @@ from .humidifier_api import async_reset_filter
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     """Offer filter reset only when the device reports a writable input."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        [
-            NomaIQFilterResetButton(coordinator, device, "filter_replace", "Reset filter")
-            for device in coordinator.data
-            if is_humidifier(device)
-            and device.properties_full.get("filter_replace", {}).get("base_type")
-            in ("boolean", "integer")
-            and device.properties_full["filter_replace"].get("read_only") is False
-        ]
-    )
+
+    def add_devices(devices):
+        async_add_entities(
+            [
+                NomaIQFilterResetButton(coordinator, device, "filter_replace", "Reset filter")
+                for device in devices
+                if is_humidifier(device)
+                and device.properties_full.get("filter_replace", {}).get("base_type")
+                in ("boolean", "integer")
+                and device.properties_full["filter_replace"].get("read_only") is False
+            ]
+        )
+
+    coordinator.setup_devices(entry, add_devices)
 
 
 class NomaIQFilterResetButton(NomaIQPropertyEntity, ButtonEntity):
