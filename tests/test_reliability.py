@@ -287,3 +287,18 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.coord.async_refresh.assert_awaited_once()
         self.assertTrue(self.coord.command_pending("door", "opened"))
+
+    async def test_disappearing_door_stops_fast_polling_but_keeps_retry_guard(self):
+        self.coord.set_device_transition_state("door", True, "opened")
+        self.coord.data = await self.coord._async_update_data()
+        self.assertEqual(self.coord.update_interval.total_seconds(), 30)
+        self.api.async_list_devices.return_value = [
+            dict(dsn="door", key=1, product_name="garage", oem_model="gdo")
+        ]
+        with patch.object(ayla.device.Device, "async_update", AsyncMock()), patch.object(
+            ayla.device.Device, "get_property_value", side_effect=["opened", "closed"]
+        ):
+            self.coord.data = await self.coord._async_update_data()
+            self.assertTrue(self.coord.command_pending("door", "opened"))
+            self.coord.data = await self.coord._async_update_data()
+            self.assertFalse(self.coord.command_pending("door", "opened"))

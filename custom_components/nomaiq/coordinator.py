@@ -45,7 +45,8 @@ class NomaIQDataUpdateCoordinator(
         """Initialize global data updater."""
         self._api = api
         # Deadline and pre-command status. Ayla can echo that status after a write.
-        self._devices_in_transition: dict[str, tuple[float, str | None]] = {}
+        self._pending_commands: dict[str, tuple[float, str | None]] = {}
+        self._devices_in_transition: set[str] = set()
         self._last_full_update = 0  # Track when we last did a full update
         self.snapshots: deque[dict[str, Any]] = deque(maxlen=100)
         self.connection_info: dict[str, dict[str, Any]] = {}
@@ -89,9 +90,14 @@ class NomaIQDataUpdateCoordinator(
     ) -> None:
         if in_transition:
             deadline = self.hass.loop.time() + TRANSITION_TIMEOUT
-            self._devices_in_transition[device_serial] = (deadline, source)
+            self._pending_commands[device_serial] = (deadline, source)
+            self._devices_in_transition.add(device_serial)
         else:
-            self._devices_in_transition.pop(device_serial, None)
+            self._pending_commands.pop(device_serial, None)
+            self._devices_in_transition.discard(device_serial)
+        self._update_poll_interval()
+
+    def _update_poll_interval(self) -> None:
         interval = (
             TRANSITION_UPDATE_INTERVAL if self._devices_in_transition else NORMAL_UPDATE_INTERVAL
         )
@@ -99,7 +105,7 @@ class NomaIQDataUpdateCoordinator(
 
     def command_pending(self, serial: str, status: str) -> bool:
         """Avoid repeating a toggle while Ayla still reports the starting state."""
-        pending = self._devices_in_transition.get(serial)
+        pending = self._pending_commands.get(serial)
         if pending is None:
             return False
         if self.hass.loop.time() >= pending[0]:
@@ -125,11 +131,11 @@ class NomaIQDataUpdateCoordinator(
 
     async def _async_update_data(self) -> list[ayla_iot_unofficial.device.Device]:
         """Fetch data."""
-        for serial, (deadline, _) in list(self._devices_in_transition.items()):
+        for serial, (deadline, _) in list(self._pending_commands.items()):
             if self.hass.loop.time() >= deadline:
                 self.set_device_transition_state(serial, False)
         # Only the exact commands pending before this poll can be completed by it.
-        transitions = self._devices_in_transition.copy()
+        transitions = self._pending_commands.copy()
         try:
             try:
                 self._api.check_auth()
@@ -143,8 +149,10 @@ class NomaIQDataUpdateCoordinator(
             raw_devices = [raw for raw in await self._api.async_list_devices()
                            if isinstance(raw, dict) and raw.get("dsn")]
             for serial in transitions.keys() - {r["dsn"] for r in raw_devices}:
-                if transitions[serial] is self._devices_in_transition.get(serial):
-                    self.set_device_transition_state(serial, False)
+                if transitions[serial] is self._pending_commands.get(serial):
+                    # A transient omission cannot confirm the outcome of a toggle.
+                    self._devices_in_transition.discard(serial)
+            self._update_poll_interval()
             current_time = self.hass.loop.time()
             is_full_update = (
                 not self._devices_in_transition
@@ -161,7 +169,7 @@ class NomaIQDataUpdateCoordinator(
                         self._api, {"mac": None, "lan_ip": None, "model": None, **raw},
                         europe=self._api.europe,
                     )
-                    if is_full_update or serial in self._devices_in_transition or not old:
+                    if is_full_update or serial in self._pending_commands or not old:
                         await device.async_update()
                     else:
                         device.properties_full = old.properties_full
@@ -175,7 +183,7 @@ class NomaIQDataUpdateCoordinator(
                     continue
                 devices.append(device)
                 if (serial in transitions
-                        and transitions[serial] is self._devices_in_transition.get(serial)):
+                        and transitions[serial] is self._pending_commands.get(serial)):
                     status = device.get_property_value("door_status")
                     if status in ("opened", "closed") and not self.command_pending(serial, status):
                         self.set_device_transition_state(serial, False)
