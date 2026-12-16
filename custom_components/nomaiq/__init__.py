@@ -142,5 +142,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: NomaIQConfigEntry) -> bo
 async def async_unload_entry(hass: HomeAssistant, entry: NomaIQConfigEntry) -> bool:
     """Unload a config entry."""
 
-    await entry.runtime_data.api.async_sign_out()
-    return await hass.config_entries.async_unload_platforms(entry, _PLATFORMS)
+    if not await hass.config_entries.async_unload_platforms(entry, _PLATFORMS):
+        return False
+    try:
+        await entry.runtime_data.api.async_sign_out()
+    except (ayla_iot_unofficial.AylaError, ClientError, OSError, TimeoutError):
+        _LOGGER.warning("Unable to sign out of Ayla during unload")
+    return True

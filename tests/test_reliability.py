@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import ayla_iot_unofficial as ayla
 from homeassistant.exceptions import ConfigEntryAuthFailed
 
-from custom_components.nomaiq import config_flow
+from custom_components.nomaiq import async_unload_entry, config_flow
 from custom_components.nomaiq.coordinator import NomaIQDataUpdateCoordinator
 
 
@@ -47,3 +47,15 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         self.api.async_list_devices.side_effect = ayla.AylaAuthError()
         with self.assertRaises(ConfigEntryAuthFailed):
             await self.coord._async_update_data()
+
+    async def test_unload_during_outage(self):
+        hass = Mock()
+        unload = hass.config_entries.async_unload_platforms = AsyncMock(return_value=False)
+        entry = Mock()
+        logout = entry.runtime_data.api.async_sign_out = AsyncMock(side_effect=TimeoutError)
+        self.assertFalse(await async_unload_entry(hass, entry))
+        logout.assert_not_awaited()
+        unload.return_value = True
+        with self.assertLogs("custom_components.nomaiq", level="WARNING"):
+            self.assertTrue(await async_unload_entry(hass, entry))
+        logout.assert_awaited_once()
