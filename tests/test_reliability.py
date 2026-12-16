@@ -11,6 +11,8 @@ import ayla_iot_unofficial as ayla
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 
 from custom_components.nomaiq import async_unload_entry, config_flow
+from homeassistant.exceptions import ServiceValidationError
+from custom_components.nomaiq.cover import NomaIQGarageDoorOpenerEntity
 from custom_components.nomaiq.select import NomaIQDehumidifierFanSpeedEntity
 from custom_components.nomaiq.switch import NomaIQSwitchEntity
 from custom_components.nomaiq.coordinator import NomaIQDataUpdateCoordinator
@@ -114,3 +116,83 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.coord.is_device_available("second"))
             self.coord.data = await self.coord._async_update_data()
             self.assertTrue(self.coord.is_device_available("first"))
+
+    def make_door(self, status):
+        device = Mock(serial_number="door", properties_full={})
+        device.get_property_value.return_value = status
+        self.coord.data = [device]
+        self.coord.async_refresh = AsyncMock()
+        door = NomaIQGarageDoorOpenerEntity(self.coord, device)
+        door._async_write = AsyncMock()
+        return door
+
+    async def test_door_ignores_redundant_and_rejects_unsafe_toggles(self):
+        for status in ("closed", "opened", "opening", "closing", "stopped", None):
+            door = self.make_door(status)
+            if status in (None, "stopped"):
+                self.assertIsNone(door.state)
+            for command, target in [(door.async_open_cover, "opened"),
+                                    (door.async_close_cover, "closed"),
+                                    (door.async_stop_cover, "stop")]:
+                if target == status:
+                    await command()
+                elif (status in ("opening", "closing") and target != "stop"
+                      or status in ("closed", "opened") and target == "stop"
+                      or status in (None, "stopped")):
+                    with self.assertRaises(ServiceValidationError):
+                        await command()
+            door._async_write.assert_not_awaited()
+
+    async def test_door_checks_fresh_status_and_blocks_duplicate_toggle(self):
+        door = self.make_door("closed")
+        device = self.coord.data[0]
+
+        async def refresh():
+            device.get_property_value.return_value = "opened"
+
+        self.coord.async_refresh.side_effect = refresh
+        await door.async_open_cover()
+        door._async_write.assert_not_awaited()
+        await door.async_close_cover()
+        self.assertEqual(self.coord.async_refresh.await_count, 3)
+        self.assertEqual(self.coord.update_interval.total_seconds(), 2)
+        with self.assertRaises(ServiceValidationError):
+            await door.async_close_cover()
+        door._async_write.assert_awaited_once()
+        self.assertEqual(door._async_write.call_args.args[0], "door_toggle")
+
+    async def test_stop_only_while_moving_and_rejected_write_keeps_normal_polling(self):
+        door = self.make_door("opening")
+        door._async_write.side_effect = HomeAssistantError()
+        with self.assertRaises(HomeAssistantError):
+            await door.async_stop_cover()
+        self.assertEqual(self.coord.update_interval.total_seconds(), 30)
+        door._async_write.side_effect = None
+        await door.async_stop_cover()
+        self.assertEqual(self.coord.update_interval.total_seconds(), 2)
+
+    async def test_transition_handles_lag_completion_removal_and_outage(self):
+        clock = self.coord.hass.loop = Mock()
+        clock.time.return_value = 100
+        self.api.async_list_devices.return_value = [
+            dict(dsn="door", key=1, product_name="garage", oem_model="gdo")
+        ]
+        self.coord.set_device_transition_state("door", True, "closed")
+        with patch.object(ayla.device.Device, "async_update", AsyncMock()), patch.object(
+            ayla.device.Device, "get_property_value", side_effect=["closed", "opened"]
+        ):
+            self.coord.data = await self.coord._async_update_data()
+            self.assertEqual(self.coord.update_interval.total_seconds(), 2)
+            self.coord.data = await self.coord._async_update_data()
+            self.assertEqual(self.coord.update_interval.total_seconds(), 30)
+        self.coord.set_device_transition_state("door", True)
+        self.api.async_list_devices.return_value = []
+        await self.coord._async_update_data()
+        self.assertEqual(self.coord.update_interval.total_seconds(), 30)
+        self.coord.set_device_transition_state("door", True)
+        clock.time.return_value += 90
+        self.api.async_list_devices.side_effect = TimeoutError()
+        from homeassistant.helpers.update_coordinator import UpdateFailed
+        with self.assertRaises(UpdateFailed):
+            await self.coord._async_update_data()
+        self.assertEqual(self.coord.update_interval.total_seconds(), 30)

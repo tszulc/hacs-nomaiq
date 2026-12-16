@@ -2,7 +2,7 @@
 
 from collections import deque
 from datetime import timedelta
-from typing import Any, Set
+from typing import Any
 
 from aiohttp import ClientError
 import ayla_iot_unofficial
@@ -12,6 +12,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DOMAIN, NORMAL_UPDATE_INTERVAL, TRANSITION_UPDATE_INTERVAL
+
+
+TRANSITION_TIMEOUT = 90
 
 
 def properties_snapshot(device: ayla_iot_unofficial.device.Device) -> dict[str, Any]:
@@ -41,7 +44,9 @@ class NomaIQDataUpdateCoordinator(
     ) -> None:
         """Initialize global data updater."""
         self._api = api
-        self._devices_in_transition: Set[str] = set()  # Track devices opening/closing
+        # Deadline and pre-command status. Ayla can echo that status after a write.
+        self._devices_in_transition: dict[str, tuple[float, str | None]] = {}
+        self._force_refresh: set[str] = set()
         self._last_full_update = 0  # Track when we last did a full update
         self.snapshots: deque[dict[str, Any]] = deque(maxlen=100)
         self.connection_info: dict[str, dict[str, Any]] = {}
@@ -62,27 +67,31 @@ class NomaIQDataUpdateCoordinator(
         """Return the API instance."""
         return self._api
 
+    async def async_refresh_door(self, serial: str) -> None:
+        """Read this door even during another door's fast polling cycle."""
+        self._force_refresh.add(serial)
+        try:
+            await self.async_refresh()
+        finally:
+            self._force_refresh.discard(serial)
+
     def set_device_transition_state(
-        self, device_serial: str, in_transition: bool
+        self, device_serial: str, in_transition: bool, source: str | None = None
     ) -> None:
-        """Set whether a device is in transition state (opening/closing)."""
         if in_transition:
-            self._devices_in_transition.add(device_serial)
-            # Switch to faster update interval if not already set
-            if self.update_interval.total_seconds() != TRANSITION_UPDATE_INTERVAL:
-                self.update_interval = timedelta(seconds=TRANSITION_UPDATE_INTERVAL)
-                self.logger.debug(
-                    "Switched to fast update interval for device %s", device_serial
-                )
+            deadline = self.hass.loop.time() + TRANSITION_TIMEOUT
+            self._devices_in_transition[device_serial] = (deadline, source)
         else:
-            self._devices_in_transition.discard(device_serial)
-            # Switch back to normal interval if no devices are in transition
-            if (
-                not self._devices_in_transition
-                and self.update_interval.total_seconds() != NORMAL_UPDATE_INTERVAL
-            ):
-                self.update_interval = timedelta(seconds=NORMAL_UPDATE_INTERVAL)
-                self.logger.debug("Switched back to normal update interval")
+            self._devices_in_transition.pop(device_serial, None)
+        interval = (
+            TRANSITION_UPDATE_INTERVAL if self._devices_in_transition else NORMAL_UPDATE_INTERVAL
+        )
+        self.update_interval = timedelta(seconds=interval)
+
+    def command_pending(self, serial: str, status: str) -> bool:
+        """Avoid repeating a toggle while Ayla still reports the starting state."""
+        pending = self._devices_in_transition.get(serial)
+        return pending is not None and pending[1] == status
 
     def device(self, serial: str) -> ayla_iot_unofficial.device.Device | None:
         """Return the latest object for a device, including after a poll replaces it."""
@@ -102,6 +111,9 @@ class NomaIQDataUpdateCoordinator(
 
     async def _async_update_data(self) -> list[ayla_iot_unofficial.device.Device]:
         """Fetch data."""
+        for serial, (deadline, _) in list(self._devices_in_transition.items()):
+            if self.hass.loop.time() >= deadline:
+                self.set_device_transition_state(serial, False)
         try:
             try:
                 self._api.check_auth()
@@ -114,6 +126,8 @@ class NomaIQDataUpdateCoordinator(
             # Noma IQ platforms use generic property-based devices.
             raw_devices = [raw for raw in await self._api.async_list_devices()
                            if isinstance(raw, dict) and raw.get("dsn")]
+            for serial in self._devices_in_transition.keys() - {r["dsn"] for r in raw_devices}:
+                self.set_device_transition_state(serial, False)
             current_time = self.hass.loop.time()
             is_full_update = (
                 not self._devices_in_transition
@@ -130,7 +144,8 @@ class NomaIQDataUpdateCoordinator(
                         self._api, {"mac": None, "lan_ip": None, "model": None, **raw},
                         europe=self._api.europe,
                     )
-                    if is_full_update or serial in self._devices_in_transition or not old:
+                    if (is_full_update or serial in self._devices_in_transition
+                            or serial in self._force_refresh or not old):
                         await device.async_update()
                     else:
                         device.properties_full = old.properties_full
@@ -144,7 +159,8 @@ class NomaIQDataUpdateCoordinator(
                     continue
                 devices.append(device)
                 if serial in self._devices_in_transition:
-                    if device.get_property_value("door_status") in ("opened", "closed"):
+                    status = device.get_property_value("door_status")
+                    if status in ("opened", "closed") and not self.command_pending(serial, status):
                         self.set_device_transition_state(serial, False)
             if raw_devices and not devices:
                 raise UpdateFailed("No device could be loaded")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -13,6 +14,7 @@ from homeassistant.components.cover import (
     CoverDeviceClass,
     CoverEntityFeature,
 )
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -48,6 +50,7 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
     ) -> None:
         """Initialize a NomaIQ Garage Door Opener."""
         super().__init__(coordinator, device)
+        self._command_lock = asyncio.Lock()
         self._attr_device_class = CoverDeviceClass.GARAGE
         self._attr_supported_features = (
             CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
@@ -60,22 +63,12 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
         device = self.coordinator.device(self._serial)
         return device.get_property_value("door_status") if device else None
 
-    def _update_transition_state(self) -> None:
-        """Update the transition state based on current door status."""
-        door_status = self._get_door_status()
-        if door_status in ["opening", "closing"]:
-            self.coordinator.set_device_transition_state(
-                self._serial, True
-            )
-        else:
-            self.coordinator.set_device_transition_state(
-                self._serial, False
-            )
-
     @property
     def is_closed(self) -> bool | None:
         """Return True if door is closed."""
         door_status = self._get_door_status()
+        if door_status not in ("closed", "opened", "opening", "closing"):
+            return None
         return door_status == "closed"
 
     @property
@@ -90,32 +83,29 @@ class NomaIQGarageDoorOpenerEntity(NomaIQEntity, CoverEntity):
         door_status = self._get_door_status()
         return door_status == "opening"
 
+    async def _async_toggle(self, target: str) -> None:
+        """Only send a toggle when its effect is known."""
+        async with self._command_lock:
+            await self.coordinator.async_refresh_door(self._serial)
+            status = self._get_door_status()
+            if not self.available or status not in ("closed", "opened", "opening", "closing"):
+                raise ServiceValidationError("Cannot confirm the garage door position")
+            if status == target:
+                return
+            moving = status in ("opening", "closing")
+            if moving != (target == "stop"):
+                raise ServiceValidationError("Command is invalid for the current door position")
+            if self.coordinator.command_pending(self._serial, status):
+                raise ServiceValidationError("Waiting for the previous garage command")
+            await self._async_write("door_toggle", str(int(time.time())))
+            self.coordinator.set_device_transition_state(self._serial, True, status)
+            await self.coordinator.async_refresh()
+
     async def async_open_cover(self, **kwargs: Any) -> None:
-        """Open the door."""
-        await self._async_write(
-            "door_toggle", str(int(time.time()))
-        )
-        # Notify coordinator that device is entering transition state
-        self.coordinator.set_device_transition_state(self._serial, True)
+        await self._async_toggle("opened")
 
     async def async_close_cover(self, **kwargs: Any) -> None:
-        """Close the door."""
-        await self._async_write(
-            "door_toggle", str(int(time.time()))
-        )
-        # Notify coordinator that device is entering transition state
-        self.coordinator.set_device_transition_state(self._serial, True)
+        await self._async_toggle("closed")
 
     async def async_stop_cover(self, **kwargs: Any) -> None:
-        """Stop the door."""
-        await self._async_write(
-            "door_toggle", str(int(time.time()))
-        )
-        # Notify coordinator that device is entering transition state
-        self.coordinator.set_device_transition_state(self._serial, True)
-
-    async def async_update(self) -> None:
-        """Update the door state."""
-        await self.coordinator.async_request_refresh()
-        # Update transition state after refresh
-        self._update_transition_state()
+        await self._async_toggle("stop")
