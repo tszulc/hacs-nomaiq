@@ -11,11 +11,9 @@ import ayla_iot_unofficial.device
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NomaIQConfigEntry
-from .const import DOMAIN
 from .coordinator import NomaIQDataUpdateCoordinator
 from .entity import NomaIQEntity
 from .device import is_humidifier
@@ -107,10 +105,6 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
         self._attr_has_entity_name = True
         self._attr_unique_id = (
             f"nomaiq_switch_{device.serial_number}_{property_name.lower()}"
-        )
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, device.serial_number)},
-            name=device.name,
         )
 
     def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:

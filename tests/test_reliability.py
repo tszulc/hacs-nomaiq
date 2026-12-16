@@ -11,6 +11,8 @@ import ayla_iot_unofficial as ayla
 from homeassistant.exceptions import ConfigEntryAuthFailed
 
 from custom_components.nomaiq import async_unload_entry, config_flow
+from custom_components.nomaiq.select import NomaIQDehumidifierFanSpeedEntity
+from custom_components.nomaiq.switch import NomaIQSwitchEntity
 from custom_components.nomaiq.coordinator import NomaIQDataUpdateCoordinator
 
 
@@ -59,3 +61,13 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("custom_components.nomaiq", level="WARNING"):
             self.assertTrue(await async_unload_entry(hass, entry))
         logout.assert_awaited_once()
+
+    async def test_switch_and_fan_keep_registry_metadata(self):
+        device = Mock(serial_number="plug", device_model_number="model",
+                      properties_full={"version": {"value": "1.0"}})
+        self.coord.mac_addresses["plug"] = "112233445566"
+        for entity in (NomaIQSwitchEntity(self.coord, device, "outlet1", {}),
+                       NomaIQDehumidifierFanSpeedEntity(self.coord, device)):
+            self.assertEqual(entity.device_info["serial_number"], "plug")
+            self.assertEqual(entity.device_info["sw_version"], "1.0")
+            self.assertEqual(entity.device_info["connections"], {("mac", "11:22:33:44:55:66")})

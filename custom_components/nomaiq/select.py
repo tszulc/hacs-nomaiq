@@ -8,11 +8,9 @@ import ayla_iot_unofficial.device
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NomaIQConfigEntry
-from .const import DOMAIN
 from .coordinator import NomaIQDataUpdateCoordinator
 from .device import is_dehumidifier, is_humidifier
 from .entity import NomaIQEntity, NomaIQPropertyEntity
@@ -97,11 +95,6 @@ class NomaIQDehumidifierFanSpeedEntity(NomaIQEntity, SelectEntity):
         super().__init__(coordinator, device)
         self._device = device
         self._attr_unique_id = f"nomaiq_dehumidifier_fan_{device.serial_number}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, device.serial_number)},
-            name=device.name,
-            model=device.device_model_number,
-        )
 
     def _get_current_device(self) -> ayla_iot_unofficial.device.Device | None:
         """Get the current device from coordinator data."""
