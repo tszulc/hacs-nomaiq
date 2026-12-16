@@ -133,6 +133,7 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         await self.refresh()
         for model, prop, expected in (
             ("AY028MHU1", {}, 0),
+            ("AY028MHU1", {"base_type": "string", "read_only": False}, 0),
             ("AY028MHU1", {"base_type": "boolean"}, 0),
             ("AY028MHU1", {"base_type": "boolean", "read_only": True}, 0),
             ("AY028MHU1", {"base_type": "boolean", "read_only": False}, 1),
