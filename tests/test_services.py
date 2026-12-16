@@ -102,12 +102,19 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
     async def test_registers_only_capture_state_and_preserves_capture(self):
         self.assertEqual(set(self.services), {"capture_state"})
         capture, _ = self.services["capture_state"]
+
+        async def refresh():
+            self.device.properties_full["change_filter"]["value"] = 1
+
+        self.device.async_update.side_effect = refresh
         await capture(
             SimpleNamespace(data={"device": "registry-id", "description": "Before reset"})
         )
         self.coordinator.device.assert_called_once_with("dsn")
         self.device.async_update.assert_awaited_once()
-        self.assertEqual(self.coordinator.snapshots[0]["description"], "Before reset")
+        snapshot = self.coordinator.snapshots[0]
+        self.assertEqual(snapshot["properties"]["change_filter"]["value"], 1)
+        self.assertEqual(snapshot["description"], "Before reset")
 
     async def test_capture_rejects_unrelated_or_unloaded_registry_devices(self):
         handler, _ = self.services["capture_state"]
