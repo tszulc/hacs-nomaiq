@@ -69,13 +69,19 @@ class NomaIQDataUpdateCoordinator(
 
     def setup_devices(self, entry, add_devices) -> None:
         """Discover devices once, including those missing from a partial first poll."""
-        add_devices(self.data)
-        pending = self._failed_devices.difference(device.serial_number for device in self.data)
+        ready = [device for device in self.data if device.properties_full]
+        pending = self._failed_devices.union(
+            device.serial_number for device in self.data if not device.properties_full
+        )
+        add_devices(ready)
         if not pending:
             return
 
         def discover_recovered() -> None:
-            recovered = [device for device in self.data if device.serial_number in pending]
+            recovered = [
+                device for device in self.data
+                if device.serial_number in pending and device.properties_full
+            ]
             if recovered:
                 add_devices(recovered)
                 pending.difference_update(device.serial_number for device in recovered)

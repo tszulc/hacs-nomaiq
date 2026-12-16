@@ -211,8 +211,11 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         ]
 
         async def update(device):
-            if device.serial_number == "late" and self.coord.data is None:
-                raise TimeoutError()
+            if device.serial_number == "late":
+                if self.coord.data is None:
+                    raise TimeoutError()
+                if self.coord.device("late") is None:
+                    return  # First retry returns an empty property list.
             device.properties_full["outlet1"] = {"base_type": "boolean", "read_only": False}
 
         added = []
@@ -221,6 +224,9 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
             with self.assertLogs("custom_components.nomaiq", level="WARNING"):
                 self.coord.data = await self.coord._async_update_data()
             await async_setup_entry(None, entry, lambda new, **kw: added.extend(new))
+            self.assertEqual(len(added), 1)
+            self.coord.data = await self.coord._async_update_data()
+            self.coord.async_update_listeners()
             self.assertEqual(len(added), 1)
             for _ in range(2):
                 self.coord.data = await self.coord._async_update_data()
