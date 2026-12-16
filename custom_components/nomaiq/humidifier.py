@@ -132,13 +132,13 @@ class NomaIQDehumidifierEntity(NomaIQEntity, HumidifierEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the dehumidifier on."""
-        await self.coordinator.device(self._serial).async_set_property_value("power", 1)
+        await self._async_write("power", 1)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the dehumidifier off."""
-        await self.coordinator.device(self._serial).async_set_property_value("power", 0)
+        await self._async_write("power", 0)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
 
@@ -150,7 +150,7 @@ class NomaIQDehumidifierEntity(NomaIQEntity, HumidifierEntity):
         when decreasing means each press moves the target to the next step.
         """
         value = stepped_humidity(humidity, self.target_humidity)
-        await self.coordinator.device(self._serial).async_set_property_value("humidity", value)
+        await self._async_write("humidity", value)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
 
@@ -159,6 +159,6 @@ class NomaIQDehumidifierEntity(NomaIQEntity, HumidifierEntity):
         raw = MODE_TO_RAW.get(mode)
         if raw is None:
             raise ValueError(f"Unsupported mode: {mode}")
-        await self.coordinator.device(self._serial).async_set_property_value("mode", raw)
+        await self._async_write("mode", raw)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()

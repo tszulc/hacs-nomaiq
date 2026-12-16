@@ -126,7 +126,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn device on."""
         value: bool | int = 1 if self._is_outlet_property else True
-        await self.coordinator.device(self._serial).async_set_property_value(
+        await self._async_write(
             self._property_name, value
         )
         self._optimistic_state = True
@@ -137,7 +137,7 @@ class NomaIQSwitchEntity(NomaIQEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn device off."""
         value: bool | int = 0 if self._is_outlet_property else False
-        await self.coordinator.device(self._serial).async_set_property_value(
+        await self._async_write(
             self._property_name, value
         )
         self._optimistic_state = False

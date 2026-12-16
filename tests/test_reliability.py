@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import ayla_iot_unofficial as ayla
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 
 from custom_components.nomaiq import async_unload_entry, config_flow
 from custom_components.nomaiq.select import NomaIQDehumidifierFanSpeedEntity
@@ -71,3 +71,28 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(entity.device_info["serial_number"], "plug")
             self.assertEqual(entity.device_info["sw_version"], "1.0")
             self.assertEqual(entity.device_info["connections"], {("mac", "11:22:33:44:55:66")})
+
+    async def test_switch_only_predicts_state_after_accepted_write(self):
+        device = Mock(serial_number="plug", properties_full={
+            "outlet1": {"name": "Outlet1", "read_only": False}
+        })
+        device.get_property_value.return_value = 0
+        self.coord.data = [device]
+        self.coord.async_request_refresh = AsyncMock()
+        switch = NomaIQSwitchEntity(self.coord, device, "outlet1", {})
+        switch.async_write_ha_state = Mock()
+        response = AsyncMock(status=403)
+        response.__aenter__.return_value = response
+        self.api.async_request = AsyncMock(return_value=response)
+        with self.assertRaisesRegex(HomeAssistantError, "403"):
+            await switch.async_turn_on()
+        self.assertFalse(switch.is_on)
+        switch.async_write_ha_state.assert_not_called()
+        self.coord.async_request_refresh.assert_not_awaited()
+        response.status = 201
+        await switch.async_turn_on()
+        self.assertTrue(switch.is_on)
+        device.set_property_endpoint.assert_called_with("Outlet1")
+        self.assertEqual(self.api.async_request.call_args.kwargs["json"],
+                         {"datapoint": {"value": 1}})
+        self.coord.async_request_refresh.assert_awaited_once()

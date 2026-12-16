@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import quote
+
+from aiohttp import ClientError, ClientTimeout
 
 import ayla_iot_unofficial.device
 
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -47,6 +50,24 @@ class NomaIQEntity(CoordinatorEntity[NomaIQDataUpdateCoordinator]):
     def available(self) -> bool:
         return super().available and self.coordinator.is_device_available(self._serial)
 
+    async def _async_write(self, name: str, value: str | int) -> None:
+        """Ayla 1.5.0's property setter ignores HTTP errors."""
+        device = self.coordinator.device(self._serial)
+        prop = device.properties_full.get(name, {}) if device else {}
+        if prop.get("read_only") is not False:
+            raise ServiceValidationError(f"Device property {name} is not writable")
+        api = self.coordinator.api
+        endpoint = device.set_property_endpoint(quote(prop.get("name") or name, safe=""))
+        try:
+            async with await api.async_request(
+                "POST", endpoint, json={"datapoint": {"value": value}},
+                timeout=ClientTimeout(total=api.timeout),
+            ) as response:
+                if not 200 <= response.status < 300:
+                    raise HomeAssistantError(f"Ayla rejected {name} (HTTP {response.status})")
+        except (ClientError, TimeoutError, ayla_iot_unofficial.AylaError) as err:
+            raise HomeAssistantError(f"Could not confirm {name}. Check device state.") from err
+
 
 class NomaIQPropertyEntity(NomaIQEntity):
     """A device property that survives replacement objects during polling."""
@@ -72,10 +93,5 @@ class NomaIQPropertyEntity(NomaIQEntity):
         return device.get_property_value(self._property_name)
 
     async def _async_set_value(self, value: int) -> None:
-        device = self.coordinator.device(self._serial)
-        if device is None or device.properties_full.get(self._property_name, {}).get(
-            "read_only", True
-        ):
-            raise ServiceValidationError(f"Device property {self._property_name} is not writable")
-        await device.async_set_property_value(self._property_name, value)
+        await self._async_write(self._property_name, value)
         await self.coordinator.async_request_refresh()

@@ -58,13 +58,11 @@ class NomaIQLightEntity(NomaIQEntity, LightEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn device on."""
-        device = self.coordinator.device(self._serial)
-        await device.async_set_property_value("light_control", 1)
+        await self._async_write("light_control", 1)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn device off."""
-        device = self.coordinator.device(self._serial)
-        await device.async_set_property_value("light_control", 0)
+        await self._async_write("light_control", 0)
 
     async def async_update(self) -> None:
         """Update the light state."""

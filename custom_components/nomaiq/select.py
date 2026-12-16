@@ -107,6 +107,6 @@ class NomaIQDehumidifierFanSpeedEntity(NomaIQEntity, SelectEntity):
         raw = FAN_TO_RAW.get(option)
         if raw is None:
             raise ValueError(f"Unsupported fan speed: {option}")
-        await self.coordinator.device(self._serial).async_set_property_value("fan_speed", raw)
+        await self._async_write("fan_speed", raw)
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
