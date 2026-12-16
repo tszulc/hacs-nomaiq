@@ -126,7 +126,6 @@ The download omits the config entry credentials and device serial numbers as top
 Scripts in `tools/` run outside Home Assistant and need `NOMAIQ_USER` and `NOMAIQ_PASS` set in the environment. They read the client ID and secret from `const.py`.
 
 - `discover_devices.py`: signs in, lists devices, and prints each device's properties. It only reads data.
-- `write_test.py`: changes the target humidity on the dehumidifier, reads it back, and restores the original value. It asks for confirmation first, and it changes the real device.
 
 ## Adding support for a device
 
