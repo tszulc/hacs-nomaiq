@@ -250,3 +250,28 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ServiceValidationError, "previous garage command"):
             await door.async_close_cover()
         self.api.async_request.assert_awaited_once()
+
+    async def test_transition_expires_without_scheduled_poll(self):
+        clock = self.coord.hass.loop = Mock()
+        clock.time.return_value = 100
+        self.coord.set_device_transition_state("door", True, "opened")
+        clock.time.return_value = 189
+        self.assertTrue(self.coord.command_pending("door", "opened"))
+        clock.time.return_value = 190
+        self.assertFalse(self.coord.command_pending("door", "opened"))
+        self.assertEqual(self.coord.update_interval.total_seconds(), 30)
+
+    async def test_stale_poll_cannot_clear_newer_stop(self):
+        self.coord.set_device_transition_state("door", True, "closed")
+        self.api.async_list_devices.return_value = [
+            dict(dsn="door", key=1, product_name="garage", oem_model="gdo")
+        ]
+
+        async def stale_update(device):
+            self.coord.set_device_transition_state("door", True, "opening")
+            device.properties_full["door_status"] = {"value": "closed"}
+
+        with patch.object(ayla.device.Device, "async_update", stale_update):
+            await self.coord._async_update_data()
+        self.assertTrue(self.coord.command_pending("door", "opening"))
+        self.assertEqual(self.coord.update_interval.total_seconds(), 2)

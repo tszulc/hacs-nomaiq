@@ -100,7 +100,12 @@ class NomaIQDataUpdateCoordinator(
     def command_pending(self, serial: str, status: str) -> bool:
         """Avoid repeating a toggle while Ayla still reports the starting state."""
         pending = self._devices_in_transition.get(serial)
-        return pending is not None and pending[1] == status
+        if pending is None:
+            return False
+        if self.hass.loop.time() >= pending[0]:
+            self.set_device_transition_state(serial, False)
+            return False
+        return pending[1] == status
 
     def device(self, serial: str) -> ayla_iot_unofficial.device.Device | None:
         """Return the latest object for a device, including after a poll replaces it."""
@@ -123,6 +128,8 @@ class NomaIQDataUpdateCoordinator(
         for serial, (deadline, _) in list(self._devices_in_transition.items()):
             if self.hass.loop.time() >= deadline:
                 self.set_device_transition_state(serial, False)
+        # Only the exact commands pending before this poll can be completed by it.
+        transitions = self._devices_in_transition.copy()
         try:
             try:
                 self._api.check_auth()
@@ -135,8 +142,9 @@ class NomaIQDataUpdateCoordinator(
             # Noma IQ platforms use generic property-based devices.
             raw_devices = [raw for raw in await self._api.async_list_devices()
                            if isinstance(raw, dict) and raw.get("dsn")]
-            for serial in self._devices_in_transition.keys() - {r["dsn"] for r in raw_devices}:
-                self.set_device_transition_state(serial, False)
+            for serial in transitions.keys() - {r["dsn"] for r in raw_devices}:
+                if transitions[serial] is self._devices_in_transition.get(serial):
+                    self.set_device_transition_state(serial, False)
             current_time = self.hass.loop.time()
             is_full_update = (
                 not self._devices_in_transition
@@ -166,7 +174,8 @@ class NomaIQDataUpdateCoordinator(
                         devices.append(old)
                     continue
                 devices.append(device)
-                if serial in self._devices_in_transition:
+                if (serial in transitions
+                        and transitions[serial] is self._devices_in_transition.get(serial)):
                     status = device.get_property_value("door_status")
                     if status in ("opened", "closed") and not self.command_pending(serial, status):
                         self.set_device_transition_state(serial, False)
