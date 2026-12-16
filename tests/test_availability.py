@@ -133,6 +133,7 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         await self.refresh()
         for model, prop, expected in (
             ("AY028MHU1", {}, 0),
+            ("AY028MHU1", {"base_type": "string", "read_only": False}, 0),
             ("AY028MHU1", {"base_type": "boolean"}, 0),
             ("AY028MHU1", {"base_type": "boolean", "read_only": True}, 0),
             ("AY028MHU1", {"base_type": "boolean", "read_only": False}, 1),
@@ -227,6 +228,40 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         self.raw.pop(0)
         await self.refresh()
         self.assertFalse(entity.available)
+
+    async def test_missing_write_permission_blocks_property_update(self):
+        await self.refresh()
+        device = self.coordinator.device("bedroom")
+        device.properties_full = {"power_switch": {"value": 0}}
+        device.async_set_property_value = AsyncMock()
+        self.coordinator.async_request_refresh = AsyncMock()
+        with self.assertRaisesRegex(ValueError, "not writable"):
+            await self.entity("bedroom")._async_set_value(1)
+        device.async_set_property_value.assert_not_awaited()
+        self.coordinator.async_request_refresh.assert_not_awaited()
+
+    async def test_fast_polling_until_last_transition_ends(self):
+        coord = self.coordinator
+        coord.set_device_transition_state("living", True)
+        coord.set_device_transition_state("bedroom", True)
+        coord.set_device_transition_state("living", False)
+        self.assertEqual(
+            coord.update_interval.total_seconds(), coordinator_module.TRANSITION_UPDATE_INTERVAL
+        )
+        coord.set_device_transition_state("bedroom", False)
+        self.assertEqual(
+            coord.update_interval.total_seconds(), coordinator_module.NORMAL_UPDATE_INTERVAL
+        )
+
+    async def test_full_poll_at_exact_deadline_during_transition(self):
+        clock = Mock()
+        self.coordinator.hass.loop = clock
+        clock.time.return_value = 100
+        await self.refresh()
+        self.coordinator.set_device_transition_state("bedroom", True)
+        clock.time.return_value += coordinator_module.NORMAL_UPDATE_INTERVAL
+        await self.refresh()
+        self.coordinator.device("living").async_update.assert_awaited_once()
 
     async def test_transition_poll_refreshes_connection_without_losing_properties(self):
         await self.refresh()

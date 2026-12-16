@@ -116,6 +116,11 @@ class HumidifierAPITest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await api_module.async_reset_filter(api, self.device())
 
+    async def test_http_error_takes_precedence_over_confirmation(self):
+        api, _ = self.make_api([Response({"datapoint": {"value": 1}}, 403)])
+        with self.assertRaisesRegex(ValueError, "HTTP 403"):
+            await api_module.async_reset_filter(api, self.device())
+
     async def test_refreshes_expiring_auth_before_request(self):
         api, session = self.make_api([Response({"datapoint": {"value": 1}})])
         api.check_auth = unittest.mock.Mock(

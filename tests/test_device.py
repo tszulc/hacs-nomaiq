@@ -17,6 +17,7 @@ class DeviceRulesTest(unittest.TestCase):
         for model, oem, expected in [
             ("AY028MHA1", None, True),
             (None, "dehum", True),
+            ("other", "dehum", True),
             ("AY028MHU1", "humid", False),
             ("AY028MHU1", "dehum", False),
             ("other", "other", False),
@@ -46,6 +47,7 @@ class DeviceRulesTest(unittest.TestCase):
     def test_setpoint_steps_and_bounds(self):
         for requested, current, expected in [
             (61, 60, 65),
+            (65, 60, 65),
             (59, 60, 55),
             (60, 60, 60),
             (81, 80, 80),
