@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import ayla_iot_unofficial as ayla
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
 
 from custom_components.nomaiq import async_unload_entry, config_flow
 from homeassistant.exceptions import ServiceValidationError
@@ -70,9 +71,14 @@ class ReliabilityTest(unittest.IsolatedAsyncioTestCase):
         self.coord.mac_addresses["plug"] = "112233445566"
         for entity in (NomaIQSwitchEntity(self.coord, device, "outlet1", {}),
                        NomaIQDehumidifierFanSpeedEntity(self.coord, device)):
-            self.assertEqual(entity.device_info["serial_number"], "plug")
-            self.assertEqual(entity.device_info["sw_version"], "1.0")
-            self.assertEqual(entity.device_info["connections"], {("mac", "11:22:33:44:55:66")})
+            self.assertEqual(entity.device_info, DeviceInfo(
+                identifiers={("nomaiq", "plug")},
+                serial_number="plug",
+                name=device.name,
+                model="model",
+                sw_version="1.0",
+                connections={("mac", "11:22:33:44:55:66")},
+            ))
 
     async def test_switch_only_predicts_state_after_accepted_write(self):
         device = Mock(serial_number="plug", properties_full={
