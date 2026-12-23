@@ -197,12 +197,16 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
             self.coordinator, device
         )._attr_device_info)
 
-    async def test_missing_or_invalid_mac_does_not_register_a_connection(self):
+    async def test_missing_or_invalid_mac_omits_connection_but_keeps_firmware(self):
         for mac in (None, "", "invalid", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", 123):
             with self.subTest(mac=mac):
                 self.raw[0]["mac"] = mac
                 await self.refresh()
-                self.assertFalse(hasattr(self.entity("living")._attr_device_info, "connections"))
+                device = self.coordinator.device("living")
+                device.properties_full["version"] = {"value": "1.2.3"}
+                info = self.entity("living")._attr_device_info
+                self.assertFalse(hasattr(info, "connections"))
+                self.assertEqual(info.sw_version, "1.2.3")
 
     async def test_missing_or_invalid_version_is_omitted(self):
         await self.refresh()
