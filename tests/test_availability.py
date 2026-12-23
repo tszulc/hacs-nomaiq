@@ -76,7 +76,7 @@ def load_modules():
         "homeassistant.components.button": SimpleNamespace(ButtonEntity=object),
         "homeassistant.const": SimpleNamespace(EntityCategory=SimpleNamespace(CONFIG="config")),
         "homeassistant.helpers.device_registry": SimpleNamespace(
-            DeviceInfo=dict, CONNECTION_NETWORK_MAC="mac",
+            DeviceInfo=SimpleNamespace, CONNECTION_NETWORK_MAC="mac",
             format_mac=lambda mac: ":".join(mac[i:i + 2] for i in range(0, 12, 2)).lower()
             if len(mac) == 12 else mac.replace("-", ":").lower(),
         ),
@@ -188,11 +188,11 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
         device = self.coordinator.device("living")
         device.properties_full["version"] = {"value": "1.2.3"}
         info = self.entity("living")._attr_device_info
-        self.assertEqual(info["identifiers"], {("nomaiq", "living")})
-        self.assertEqual(info["connections"], {("mac", "aa:bb:cc:dd:ee:ff")})
-        self.assertEqual(info["serial_number"], "living")
-        self.assertEqual(info["model"], "AY028MHU1")
-        self.assertEqual(info["sw_version"], "1.2.3")
+        self.assertEqual(info.identifiers, {("nomaiq", "living")})
+        self.assertEqual(info.connections, {("mac", "aa:bb:cc:dd:ee:ff")})
+        self.assertEqual(info.serial_number, "living")
+        self.assertEqual(info.model, "AY028MHU1")
+        self.assertEqual(info.sw_version, "1.2.3")
         self.assertEqual(info, entity_module.NomaIQEntity(
             self.coordinator, device
         )._attr_device_info)
@@ -202,14 +202,22 @@ class AvailabilityTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(mac=mac):
                 self.raw[0]["mac"] = mac
                 await self.refresh()
-                self.assertNotIn("connections", self.entity("living")._attr_device_info)
+                self.assertFalse(hasattr(self.entity("living")._attr_device_info, "connections"))
+
+    async def test_missing_or_invalid_version_is_omitted(self):
+        await self.refresh()
+        properties = self.coordinator.device("living").properties_full
+        for version in ({}, {"value": ""}, {"value": 123}):
+            with self.subTest(version=version):
+                properties["version"] = version
+                self.assertFalse(hasattr(self.entity("living")._attr_device_info, "sw_version"))
 
     async def test_mac_formats_and_replacement_devices(self):
         for mac in ("AABBCCDDEEFF", "AA:BB:CC:DD:EE:FF", "AA-BB-CC-DD-EE-FF"):
             with self.subTest(mac=mac):
                 self.raw[0]["mac"] = mac
                 await self.refresh()
-                self.assertEqual(self.entity("living")._attr_device_info["connections"],
+                self.assertEqual(self.entity("living")._attr_device_info.connections,
                                  {("mac", "aa:bb:cc:dd:ee:ff")})
 
     async def test_existing_entity_recovers_and_follows_replacement_objects(self):

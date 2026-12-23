@@ -32,12 +32,7 @@ class NomaIQEntity(CoordinatorEntity[NomaIQDataUpdateCoordinator]):
     ) -> None:
         super().__init__(coordinator)
         self._serial = device.serial_number
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, self._serial)},
-            serial_number=self._serial,
-            name=device.name,
-            model=device.device_model_number,
-        )
+        metadata: dict[str, Any] = {}
         # Ayla 1.5.0 only exposes the MAC through private Device attributes.
         mac = coordinator.mac_addresses.get(self._serial)
         if isinstance(mac, str):
@@ -45,10 +40,17 @@ class NomaIQEntity(CoordinatorEntity[NomaIQDataUpdateCoordinator]):
             if re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac) and mac not in (
                 "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"
             ):
-                self._attr_device_info["connections"] = {(CONNECTION_NETWORK_MAC, mac)}
+                metadata["connections"] = {(CONNECTION_NETWORK_MAC, mac)}
         version = device.properties_full.get("version", {}).get("value")
         if isinstance(version, str) and version:
-            self._attr_device_info["sw_version"] = version
+            metadata["sw_version"] = version
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, self._serial)},
+            serial_number=self._serial,
+            name=device.name,
+            model=device.device_model_number,
+            **metadata,
+        )
 
     @property
     def available(self) -> bool:
